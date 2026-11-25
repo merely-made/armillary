@@ -391,3 +391,69 @@ async fn asynchronous_cbor_frames_match_the_synchronous_wire() {
         Err(FrameError::Cbor(CborDiagnostic::NonCanonical))
     ));
 }
+
+/// Serializes as one CBOR byte string.
+struct Bytes(Vec<u8>);
+
+impl Serialize for Bytes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0)
+    }
+}
+
+fn too_large(result: Result<impl std::fmt::Debug, FrameError>, bound: u32) -> bool {
+    matches!(result, Err(FrameError::TooLarge { max, .. }) if max == bound)
+}
+
+#[test]
+fn the_browser_door_takes_one_mebibyte_and_not_a_byte_more() {
+    let max = MAX_NATIVE_MESSAGE_BYTES as usize;
+    // A JSON string of n letters is n + 2 bytes.
+    let at = "a".repeat(max - 2);
+    let mut wire = Vec::new();
+    write_native_message(&mut wire, &at).unwrap();
+    assert_eq!(wire.len(), 4 + max);
+    let read: String = read_native_message(&mut Cursor::new(wire))
+        .unwrap()
+        .unwrap();
+    assert_eq!(read.len(), max - 2);
+    let mut refused = Vec::new();
+    assert!(too_large(
+        write_native_message(&mut refused, &"a".repeat(max - 1)),
+        MAX_NATIVE_MESSAGE_BYTES
+    ));
+    assert!(refused.is_empty());
+    // The application bound does not leak onto this door.
+    let prefix = (MAX_NATIVE_MESSAGE_BYTES + 1).to_ne_bytes().to_vec();
+    assert!(too_large(
+        read_native_message::<_, String>(&mut Cursor::new(prefix)),
+        MAX_NATIVE_MESSAGE_BYTES
+    ));
+}
+
+#[test]
+fn the_application_door_takes_256_mebibytes_and_not_a_byte_more() {
+    let max = MAX_APP_MESSAGE_BYTES as usize;
+    // A byte string this long has a five-byte head.
+    let mut wire = Vec::new();
+    write_cbor_message(&mut wire, &Bytes(vec![7; max - 5])).unwrap();
+    assert_eq!(wire.len(), 4 + max);
+    let read: serde::de::IgnoredAny = read_cbor_message(&mut Cursor::new(&wire)).unwrap().unwrap();
+    let _ = read;
+    drop(wire);
+    assert!(too_large(
+        write_cbor_message(&mut std::io::sink(), &Bytes(vec![7; max - 4])),
+        MAX_APP_MESSAGE_BYTES
+    ));
+    // Refused from the prefix alone, before any body is read.
+    let prefix = (MAX_APP_MESSAGE_BYTES + 1).to_ne_bytes().to_vec();
+    assert!(too_large(
+        read_cbor_message::<_, serde::de::IgnoredAny>(&mut Cursor::new(prefix)),
+        MAX_APP_MESSAGE_BYTES
+    ));
+    // Over the browser bound is well inside this one.
+    let over_browser = Bytes(vec![1; MAX_NATIVE_MESSAGE_BYTES as usize]);
+    let mut wire = Vec::new();
+    write_cbor_message(&mut wire, &over_browser).unwrap();
+    assert!(read_cbor_message::<_, serde::de::IgnoredAny>(&mut Cursor::new(wire)).is_ok());
+}

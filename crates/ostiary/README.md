@@ -15,7 +15,12 @@ Both doors share one frame, a 32-bit native-endian length before the body.
 The browser door's body is JSON, which browsers fix; the application door's
 is one canonical CBOR::Core item through cbor-core, strictly decoded, so a
 projection keyframe or diff inside crosses as its sealed envelope (Mere's
-engine split D225).
+engine split D225). The browser door's bound is 1 MiB and the application
+door's 256 MiB (D227).
+
+Every frame body is wiped when it is dropped. On a CBOR frame only the body
+is: cbor-core encodes and decodes through a value tree of its own, and that
+tree is not wiped (D229). JSON frames write straight into the wiped body.
 
 `AppConnection::open_over` runs the handshake over a stream the caller
 already holds, and `into_stream` hands the admitted stream to another

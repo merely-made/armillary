@@ -11,8 +11,9 @@
 //! The browser door's body is JSON, the WebExtensions wire, because a browser
 //! extension speaks nothing else. The first-party application door's body is
 //! one canonical CBOR::Core item through cbor-core, strictly decoded (engine
-//! split D225). End-of-stream between messages is normal completion; a
-//! partial prefix or body is an error.
+//! split D225). Each door has its bound: 1 MiB for the browser, 256 MiB for
+//! applications (D227). End-of-stream between messages is normal
+//! completion; a partial prefix or body is an error.
 
 use std::io::{Read, Write};
 
@@ -22,8 +23,13 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::{Zeroize, Zeroizing};
 
-/// A tighter application bound than Chrome's 64 MiB extension-to-host limit.
+/// The browser door's bound, tighter than Chrome's 64 MiB extension-to-host
+/// limit.
 pub const MAX_NATIVE_MESSAGE_BYTES: u32 = 1024 * 1024;
+
+/// The application door's bound, room for a large keyframe envelope (engine
+/// split D227).
+pub const MAX_APP_MESSAGE_BYTES: u32 = 256 * 1024 * 1024;
 
 /// Why one frame could not be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -113,10 +119,17 @@ enum Codec {
 }
 
 impl Codec {
+    fn max(self) -> u32 {
+        match self {
+            Self::Json => MAX_NATIVE_MESSAGE_BYTES,
+            Self::Cbor => MAX_APP_MESSAGE_BYTES,
+        }
+    }
+
     fn encode<T: Serialize>(self, message: &T, body: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Json => serde_json::to_writer(body, message)?,
-            // cbor-core builds a value tree first; only the body is wiped.
+            // cbor-core builds a value tree first; only the body is wiped (D229).
             Self::Cbor => cbor_core::Value::serialized(message)
                 .map_err(|_| FrameError::Cbor(CborDiagnostic::Unserializable))?
                 .write_to(body)?,
@@ -128,8 +141,8 @@ impl Codec {
         match self {
             Self::Json => Ok(serde_json::from_slice(body)?),
             Self::Cbor => cbor_core::DecodeOptions::new()
-                .length_limit(u64::from(MAX_NATIVE_MESSAGE_BYTES))
-                .oom_mitigation(MAX_NATIVE_MESSAGE_BYTES as usize)
+                .length_limit(u64::from(MAX_APP_MESSAGE_BYTES))
+                .oom_mitigation(body.len())
                 .decode(body)
                 .map_err(|error| FrameError::Cbor(error.into()))?
                 .deserialized()
@@ -187,7 +200,7 @@ fn read_frame<R: Read, T: DeserializeOwned>(
             count => read += count,
         }
     }
-    let length = bounded(u32::from_ne_bytes(length))?;
+    let length = bounded(u32::from_ne_bytes(length), codec.max())?;
     let mut body = Body(Zeroizing::new(vec![0u8; length as usize]));
     reader.read_exact(&mut body.0)?;
     codec.decode(&body.0).map(Some)
@@ -200,7 +213,7 @@ fn write_frame<W: Write, T: Serialize>(
 ) -> Result<(), FrameError> {
     let mut body = Body(Zeroizing::new(Vec::new()));
     codec.encode(message, &mut body.0)?;
-    let length = body_length(&body.0)?;
+    let length = body_length(&body.0, codec.max())?;
     writer.write_all(&length.to_ne_bytes())?;
     writer.write_all(&body.0)?;
     writer.flush()?;
@@ -262,7 +275,7 @@ async fn read_frame_async<R: AsyncRead + Unpin, T: DeserializeOwned>(
             count => read += count,
         }
     }
-    let length = bounded(u32::from_ne_bytes(length))?;
+    let length = bounded(u32::from_ne_bytes(length), codec.max())?;
     let mut body = Body(Zeroizing::new(vec![0u8; length as usize]));
     AsyncReadExt::read_exact(reader, &mut body.0).await?;
     codec.decode(&body.0).map(Some)
@@ -276,7 +289,7 @@ async fn write_frame_async<W: AsyncWrite + Unpin, T: Serialize>(
 ) -> Result<(), FrameError> {
     let mut body = Body(Zeroizing::new(Vec::new()));
     codec.encode(message, &mut body.0)?;
-    let length = body_length(&body.0)?;
+    let length = body_length(&body.0, codec.max())?;
     AsyncWriteExt::write_all(writer, &length.to_ne_bytes()).await?;
     AsyncWriteExt::write_all(writer, &body.0).await?;
     AsyncWriteExt::flush(writer).await?;
@@ -291,22 +304,22 @@ fn truncated_prefix() -> FrameError {
     .into()
 }
 
-fn bounded(length: u32) -> Result<u32, FrameError> {
-    if length > MAX_NATIVE_MESSAGE_BYTES {
+fn bounded(length: u32, max: u32) -> Result<u32, FrameError> {
+    if length > max {
         return Err(FrameError::TooLarge {
             len: u64::from(length),
-            max: MAX_NATIVE_MESSAGE_BYTES,
+            max,
         });
     }
     Ok(length)
 }
 
-fn body_length(body: &[u8]) -> Result<u32, FrameError> {
+fn body_length(body: &[u8], max: u32) -> Result<u32, FrameError> {
     let length = u32::try_from(body.len()).map_err(|_| FrameError::TooLarge {
         len: body.len() as u64,
-        max: MAX_NATIVE_MESSAGE_BYTES,
+        max,
     })?;
-    bounded(length)
+    bounded(length, max)
 }
 
 #[cfg(test)]
