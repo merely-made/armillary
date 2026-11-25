@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use ostiary::{
     app_admission::{AppAdmissionError, AppHello, AppId, AppRequest},
     declaration::{AppAuthority, IdentityBasis},
-    frame::{FrameError, read_native_message_async, write_native_message_async},
+    frame::{FrameError, read_cbor_message_async, write_cbor_message_async},
     local_endpoint::LocalStream,
     route::ResidentEndpointRoute,
     wire::{APP_CONNECT_SCHEMA, AppHostMessage, AppMessage, BrowserChallenge},
@@ -75,7 +75,7 @@ where
     R: AsyncRead + Unpin,
     Resolve: FnOnce(&AppRequest, &AllowedAppRoutes) -> Result<ResidentEndpointRoute, AppAdmissionError>,
 {
-    let hello = read_native_message_async::<_, AppHello>(reader).await?.ok_or(AppServerError::MissingHello)?;
+    let hello = read_cbor_message_async::<_, AppHello>(reader).await?.ok_or(AppServerError::MissingHello)?;
     let request = hello.accept()?;
     let route = resolve(&request, allowed)?;
     let basis = allowed.identify(&request, connected.as_ref())?;
@@ -89,15 +89,15 @@ where
 /// transport or framing failure ends the stream as before.
 pub async fn refuse<W: AsyncWrite + Unpin>(writer: &mut W, error: &AppServerError) -> Result<(), AppServerError> {
     let AppServerError::Admission(refusal) = error else { return Ok(()) };
-    write_native_message_async(writer, &AppHostMessage::<(), (), ()>::Refused { refusal: refusal.clone() }).await?;
+    write_cbor_message_async(writer, &AppHostMessage::<(), (), ()>::Refused { refusal: refusal.clone() }).await?;
     Ok(())
 }
 
 /// Complete connect after the adapter has captured its per-session surface.
 pub async fn connect<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(reader: &mut R, writer: &mut W, app: &AppId) -> Result<Option<LocalLink>, AppServerError> {
     let challenge = BrowserChallenge::fresh()?;
-    write_native_message_async(writer, &AppHostMessage::<(), (), ()>::Challenge { challenge: challenge.clone() }).await?;
-    let Some(message) = read_native_message_async::<_, AppMessage<serde::de::IgnoredAny, serde::de::IgnoredAny>>(reader).await? else { return Ok(None); };
+    write_cbor_message_async(writer, &AppHostMessage::<(), (), ()>::Challenge { challenge: challenge.clone() }).await?;
+    let Some(message) = read_cbor_message_async::<_, AppMessage<serde::de::IgnoredAny, serde::de::IgnoredAny>>(reader).await? else { return Ok(None); };
     let AppMessage::Connect { schema, host_nonce, client_nonce } = message else { return Err(AppServerError::ConnectRequired); };
     if schema != APP_CONNECT_SCHEMA { return Err(AppServerError::WrongSchema); }
     let link = LocalLink::bind(app.to_string(), &challenge, &host_nonce, &client_nonce)?;
@@ -121,9 +121,9 @@ mod tests {
             (admitted, link)
         });
         let declaration = ostiary::declaration::AppDeclaration { routes: vec![ostiary::declaration::NamePattern::exact("custody")], ..Default::default() };
-        write_native_message_async(&mut client, &AppHello::for_route(AppId::new("fixture"), ostiary::app_admission::AppRouteId::new("custody").unwrap()).declaring(declaration)).await.unwrap();
-        let Some(AppHostMessage::<(), (), ()>::Challenge { challenge }) = read_native_message_async(&mut client).await.unwrap() else { panic!("challenge") };
-        write_native_message_async(&mut client, &AppMessage::<(), ()>::Connect { schema: APP_CONNECT_SCHEMA.into(), host_nonce: challenge.host_nonce, client_nonce: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([3;32]) }).await.unwrap();
+        write_cbor_message_async(&mut client, &AppHello::for_route(AppId::new("fixture"), ostiary::app_admission::AppRouteId::new("custody").unwrap()).declaring(declaration)).await.unwrap();
+        let Some(AppHostMessage::<(), (), ()>::Challenge { challenge }) = read_cbor_message_async(&mut client).await.unwrap() else { panic!("challenge") };
+        write_cbor_message_async(&mut client, &AppMessage::<(), ()>::Connect { schema: APP_CONNECT_SCHEMA.into(), host_nonce: challenge.host_nonce, client_nonce: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([3;32]) }).await.unwrap();
         let (admitted, link) = host.await.unwrap();
         assert_eq!(admitted.app.as_str(), "fixture");
         assert_eq!(admitted.route.id(), "custody");
@@ -139,8 +139,8 @@ mod tests {
             let error = admit_from(&mut r, None, &grants, |request, grants| grants.admit(request)).await.err().expect("refused");
             refuse(&mut w, &error).await.unwrap();
         });
-        write_native_message_async(&mut client, &AppHello::for_route(AppId::new("woodshed"), ostiary::app_admission::AppRouteId::new("custody").unwrap())).await.unwrap();
-        let reply: Option<AppHostMessage<(), (), ()>> = read_native_message_async(&mut client).await.unwrap();
+        write_cbor_message_async(&mut client, &AppHello::for_route(AppId::new("woodshed"), ostiary::app_admission::AppRouteId::new("custody").unwrap())).await.unwrap();
+        let reply: Option<AppHostMessage<(), (), ()>> = read_cbor_message_async(&mut client).await.unwrap();
         assert_eq!(
             reply,
             Some(AppHostMessage::Refused { refusal: AppAdmissionError::NotAllowed(AppId::new("woodshed")) })

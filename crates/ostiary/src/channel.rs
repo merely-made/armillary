@@ -70,7 +70,7 @@ mod native {
 #[cfg(all(feature = "native", any(unix, windows), not(target_arch = "wasm32")))]
 mod serve {
     use super::ChannelOpened;
-    use crate::frame::{FrameError, read_native_message_async, write_native_message_async};
+    use crate::frame::{FrameError, read_cbor_message_async, write_cbor_message_async};
     use crate::wire::{AppHostMessage, AppMessage};
     use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -81,7 +81,7 @@ mod serve {
         R: AsyncRead + Unpin,
         C: serde::de::DeserializeOwned,
     {
-        match read_native_message_async::<_, AppMessage<serde::de::IgnoredAny, C>>(reader).await? {
+        match read_cbor_message_async::<_, AppMessage<serde::de::IgnoredAny, C>>(reader).await? {
             None => Ok(None),
             Some(AppMessage::Call { id, call }) => Ok(Some((id, call))),
             Some(_) => Err(ChannelError::OpenRequired),
@@ -93,7 +93,7 @@ mod serve {
         writer: &mut W,
         id: u64,
     ) -> Result<(), FrameError> {
-        write_native_message_async(
+        write_cbor_message_async(
             writer,
             &AppHostMessage::<(), (), _>::Answer {
                 id,
@@ -108,7 +108,7 @@ mod serve {
         writer: &mut W,
         message: impl Into<String>,
     ) -> Result<(), FrameError> {
-        write_native_message_async(
+        write_cbor_message_async(
             writer,
             &AppHostMessage::<(), (), ()>::Failure {
                 message: message.into(),
@@ -189,7 +189,7 @@ mod tests {
     #[tokio::test]
     async fn a_channel_route_opens_with_a_call_only() {
         let (mut client, server) = tokio::io::duplex(4096);
-        crate::frame::write_native_message_async(
+        crate::frame::write_cbor_message_async(
             &mut client,
             &crate::wire::AppMessage::<(), ()>::TakeNotice,
         )

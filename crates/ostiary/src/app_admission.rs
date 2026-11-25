@@ -453,6 +453,9 @@ mod tests {
             let text = serde_json::to_string(&message).unwrap();
             let back: crate::wire::AppHostMessage<(), (), ()> = serde_json::from_str(&text).unwrap();
             assert_eq!(back, message, "{text}");
+            let mut wire = Vec::new();
+            crate::frame::write_cbor_message(&mut wire, &message).unwrap();
+            assert_eq!(crate::frame::read_cbor_message(&mut wire.as_slice()).unwrap(), Some(message));
         }
     }
 
@@ -548,6 +551,10 @@ mod tests {
             .declaring(declaration);
         let json = serde_json::to_string(&hello).unwrap();
         assert_eq!(serde_json::from_str::<AppHello>(&json).unwrap(), hello);
+        let mut wire = Vec::new();
+        crate::frame::write_cbor_message(&mut wire, &hello).unwrap();
+        let read: Option<AppHello> = crate::frame::read_cbor_message(&mut wire.as_slice()).unwrap();
+        assert_eq!(read, Some(hello), "the hello crosses as CBOR (D225)");
         let undeclared = AppHello::for_route(AppId::new("knotlike"), AppRouteId::new("custody").unwrap());
         assert!(!serde_json::to_string(&undeclared).unwrap().contains("declaration"));
     }

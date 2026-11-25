@@ -6,10 +6,11 @@
 
 //! Typed envelopes shared by applications and the Djinn door broker.
 //!
-//! Each [`AppMessage`] or [`AppHostMessage`] occupies one native-messaging
-//! frame. Payload slots are generic so custody and projection can use the same
-//! envelope without depending on each other. The common handshake is carried
-//! by `super::app_client` on native platforms; clients supply typed operations.
+//! Each [`AppMessage`] or [`AppHostMessage`] occupies one application-door
+//! frame, a canonical CBOR item (engine split D225). Payload slots are
+//! generic so custody and projection can use the same envelope without
+//! depending on each other. The common handshake is carried by
+//! `super::app_client` on native platforms; clients supply typed operations.
 
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +71,7 @@ pub fn fill_nonce(nonce: &mut [u8]) -> Result<(), NonceError> {
 }
 
 /// Application-to-host messages.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AppMessage<Request, Call> {
     /// Answer the host challenge and open the session.
@@ -90,7 +91,7 @@ pub enum AppMessage<Request, Call> {
 }
 
 /// Host-to-application messages.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AppHostMessage<Response, Notice, Answer> {
     Challenge {
@@ -119,6 +120,11 @@ pub enum AppHostMessage<Response, Notice, Answer> {
         refusal: AppAdmissionError,
     },
 }
+
+// Read field by field, not as serde's buffered internally tagged enum, so a
+// payload still sees a binary format (D219's envelopes need it).
+#[path = "wire_serde.rs"]
+mod read;
 
 #[cfg(test)]
 mod tests {

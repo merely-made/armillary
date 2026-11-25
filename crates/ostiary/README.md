@@ -11,6 +11,12 @@ Default features are empty and build for Wasm.
 | (none) | The hello and admission types, application declarations and grant vocabulary, route keys, generic wire envelopes and bounded synchronous framing | Yes | Yes |
 | `native` | Endpoint discovery, the dialer, `AppConnection` and a launched application's handle (`launch::claim`) | Yes | Gated out |
 
+Both doors share one frame, a 32-bit native-endian length before the body.
+The browser door's body is JSON, which browsers fix; the application door's
+is one canonical CBOR::Core item through cbor-core, strictly decoded, so a
+projection keyframe or diff inside crosses as its sealed envelope (Mere's
+engine split D225).
+
 `AppConnection::open_over` runs the handshake over a stream the caller
 already holds, and `into_stream` hands the admitted stream to another
 protocol, such as the projection session's generated calls.

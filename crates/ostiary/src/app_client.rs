@@ -18,7 +18,7 @@
 use crate::app_admission::{AppHello, AppId, AppRouteId, configured_app_endpoint};
 use crate::declaration::AppDeclaration;
 use crate::frame::{
-    FrameError, JsonDiagnostic, read_native_message_async, write_native_message_async,
+    FrameError, JsonDiagnostic, read_cbor_message_async, write_cbor_message_async,
 };
 use crate::local_endpoint::{LocalStream, connect_local};
 use crate::wire::{APP_CONNECT_SCHEMA, AppHostMessage, AppMessage, NonceError, fill_nonce};
@@ -138,7 +138,7 @@ impl AppConnection {
             (true, Some(handle)) => hello.launched(handle),
             _ => hello,
         };
-        write_native_message_async(&mut stream, &hello).await?;
+        write_cbor_message_async(&mut stream, &hello).await?;
         let challenge =
             match read_host::<serde::de::IgnoredAny, serde::de::IgnoredAny, serde::de::IgnoredAny>(
                 &mut stream,
@@ -151,7 +151,7 @@ impl AppConnection {
             };
         let mut client_nonce = [0u8; 32];
         fill_nonce(&mut client_nonce)?;
-        write_native_message_async(
+        write_cbor_message_async(
             &mut stream,
             &AppMessage::<(), ()>::Connect {
                 schema: APP_CONNECT_SCHEMA.to_string(),
@@ -215,7 +215,7 @@ impl AppConnection {
         &mut self,
         request: R,
     ) -> Result<S, AppClientError> {
-        write_native_message_async(&mut self.stream, &AppMessage::<R, ()>::Request { request })
+        write_cbor_message_async(&mut self.stream, &AppMessage::<R, ()>::Request { request })
             .await?;
         match read_host::<S, N, serde::de::IgnoredAny>(&mut self.stream).await? {
             AppHostMessage::Response { response } => Ok(response),
@@ -227,7 +227,7 @@ impl AppConnection {
         call: C,
     ) -> Result<A, AppClientError> {
         let id = self.next_id();
-        write_native_message_async(&mut self.stream, &AppMessage::<(), C>::Call { id, call })
+        write_cbor_message_async(&mut self.stream, &AppMessage::<(), C>::Call { id, call })
             .await?;
         match read_host::<serde::de::IgnoredAny, serde::de::IgnoredAny, A>(&mut self.stream).await?
         {
@@ -261,7 +261,7 @@ impl AppConnection {
         } else {
             AppMessage::<(), ()>::TakeNotice
         };
-        write_native_message_async(&mut self.stream, &message).await?;
+        write_cbor_message_async(&mut self.stream, &message).await?;
         match read_host::<serde::de::IgnoredAny, N, serde::de::IgnoredAny>(&mut self.stream).await?
         {
             AppHostMessage::Notice { notice } => Ok(notice),
@@ -277,7 +277,7 @@ async fn read_host<
 >(
     stream: &mut Box<dyn LocalStream>,
 ) -> Result<AppHostMessage<R, N, A>, AppClientError> {
-    read_native_message_async(stream)
+    read_cbor_message_async(stream)
         .await?
         .ok_or(AppClientError::Closed)
 }
@@ -342,7 +342,7 @@ mod tests {
         }
         let server_task = tokio::spawn(async move {
             let _: Option<AppMessage<String, ()>> =
-                read_native_message_async(&mut server).await.unwrap();
+                read_cbor_message_async(&mut server).await.unwrap();
             let answer = AppHostMessage::<(), (), _>::Answer {
                 id: 1,
                 answer: Ok::<_, ()>(Released {
@@ -351,7 +351,7 @@ mod tests {
                     keys: Vec::new(),
                 }),
             };
-            write_native_message_async(&mut server, &answer)
+            write_cbor_message_async(&mut server, &answer)
                 .await
                 .unwrap();
         });
@@ -383,7 +383,7 @@ mod tests {
             next_id: 1,
         };
         let host = tokio::spawn(async move {
-            let request: AppMessage<Request, ()> = read_native_message_async(&mut server)
+            let request: AppMessage<Request, ()> = read_cbor_message_async(&mut server)
                 .await
                 .unwrap()
                 .unwrap();
@@ -393,18 +393,18 @@ mod tests {
                     request: Request { id: 1 }
                 }
             ));
-            write_native_message_async(
+            write_cbor_message_async(
                 &mut server,
                 &AppHostMessage::<_, (), ()>::Response { response: 1u64 },
             )
             .await
             .unwrap();
-            let call: AppMessage<(), String> = read_native_message_async(&mut server)
+            let call: AppMessage<(), String> = read_cbor_message_async(&mut server)
                 .await
                 .unwrap()
                 .unwrap();
             assert!(matches!(call, AppMessage::Call { id: 2, .. }));
-            write_native_message_async(
+            write_cbor_message_async(
                 &mut server,
                 &AppHostMessage::<(), (), _>::Answer {
                     id: 99,
@@ -437,14 +437,14 @@ mod tests {
         let (client, mut server) = tokio::io::duplex(4096);
         let host = tokio::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let hello: AppHello = read_native_message_async(&mut server).await.unwrap().unwrap();
+            let hello: AppHello = read_cbor_message_async(&mut server).await.unwrap().unwrap();
             let challenge = AppHostMessage::<(), (), ()>::Challenge { challenge: BrowserChallenge::fresh().expect("nonce") };
-            write_native_message_async(&mut server, &challenge).await.unwrap();
-            let connect: AppMessage<(), ()> = read_native_message_async(&mut server).await.unwrap().unwrap();
+            write_cbor_message_async(&mut server, &challenge).await.unwrap();
+            let connect: AppMessage<(), ()> = read_cbor_message_async(&mut server).await.unwrap().unwrap();
             assert!(matches!(connect, AppMessage::Connect { .. }));
             let connected = AppHostMessage::<(), (), ()>::Connected { app: hello.app, session: "s1".into() };
-            write_native_message_async(&mut server, &connected).await.unwrap();
-            // From here the stream is no longer framed JSON.
+            write_cbor_message_async(&mut server, &connected).await.unwrap();
+            // From here the stream is no longer framed CBOR.
             let mut bytes = [0u8; 4];
             server.read_exact(&mut bytes).await.unwrap();
             assert_eq!(bytes, [0, 0xff, 0x0a, 7]);
