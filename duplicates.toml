@@ -4,7 +4,7 @@
 
 [[duplicate]]
 crate = "syn"
-copies = ["2.0.119 from crates.io", "3.0.9 from crates.io"]
+copies = ["2.0.119 from crates.io", "3.0.10 from crates.io"]
 holders = [
   { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
 ]
