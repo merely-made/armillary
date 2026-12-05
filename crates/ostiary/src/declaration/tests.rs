@@ -302,3 +302,53 @@ fn malformed_declarations_and_grants_are_rejected() {
         .collect();
     assert_eq!(many.validate(), Err(DeclarationError::TooLarge));
 }
+
+#[test]
+fn device_operations_have_wire_names() {
+    for (operation, name) in [
+        (CustodyOperation::DeviceCarrierKey, "device_carrier_key"),
+        (CustodyOperation::DeviceAuthorKey, "device_author_key"),
+        (CustodyOperation::DeviceAuthorSign, "device_author_sign"),
+    ] {
+        assert_eq!(operation.name(), name);
+        assert_eq!(
+            serde_json::to_value(operation).unwrap(),
+            serde_json::json!(name)
+        );
+    }
+}
+
+#[test]
+fn device_labels_need_both_declaration_and_grant() {
+    let mut declaration = declaration();
+    declaration.custody.device_labels =
+        vec![NamePattern::exact("mesh"), NamePattern::prefix("app.")];
+    let mut grant = grant();
+    grant.custody.device_labels = vec![NamePattern::exact("mesh")];
+    assert!(declaration.validate().is_ok() && grant.validate().is_ok());
+    let authority = AppAuthority::new(declaration.clone(), grant.clone());
+    assert!(authority.device_label(b"mesh").is_ok());
+    assert!(matches!(
+        authority.device_label(b"app.notes"),
+        Err(AuthorityRefusal::NotGranted { .. })
+    ));
+    assert!(matches!(
+        authority.device_label(b"other"),
+        Err(AuthorityRefusal::Undeclared { .. })
+    ));
+    assert!(matches!(
+        AppAuthority::new(super::tests::declaration(), grant.clone()).device_label(b"mesh"),
+        Err(AuthorityRefusal::Undeclared { .. })
+    ));
+    let json = serde_json::to_value(&declaration).unwrap();
+    assert_eq!(
+        json["custody"]["device_labels"],
+        serde_json::json!([{"exact": "mesh"}, {"prefix": "app."}])
+    );
+    assert_eq!(
+        serde_json::from_value::<AppDeclaration>(json).unwrap(),
+        declaration
+    );
+    grant.custody.device_labels = vec![NamePattern::exact("has space")];
+    assert!(grant.validate().is_err());
+}

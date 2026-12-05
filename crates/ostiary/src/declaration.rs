@@ -112,6 +112,12 @@ pub enum CustodyOperation {
     RevokeDevice,
     WatchLock,
     ReleaseEpochKeys,
+    /// A device key a transport binds, made from this machine's own seed.
+    DeviceCarrierKey,
+    /// The public half of a device author key; the key never leaves.
+    DeviceAuthorKey,
+    /// A signature with a device author key, made inside custody.
+    DeviceAuthorSign,
 }
 
 impl CustodyOperation {
@@ -138,6 +144,9 @@ impl CustodyOperation {
             Self::RevokeDevice => "revoke_device",
             Self::WatchLock => "watch_lock",
             Self::ReleaseEpochKeys => "release_epoch_keys",
+            Self::DeviceCarrierKey => "device_carrier_key",
+            Self::DeviceAuthorKey => "device_author_key",
+            Self::DeviceAuthorSign => "device_author_sign",
         }
     }
 }
@@ -285,6 +294,9 @@ pub struct CustodyUse {
     /// is bound into every sealed payload, so it never changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload_scope: Option<String>,
+    /// The device-key labels it asks for, carrier and author alike.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub device_labels: Vec<NamePattern>,
 }
 
 impl CustodyUse {
@@ -294,6 +306,7 @@ impl CustodyUse {
             && self.salts.is_empty()
             && self.acts.is_empty()
             && self.payload_scope.is_none()
+            && self.device_labels.is_empty()
     }
 }
 
@@ -340,10 +353,11 @@ impl AppDeclaration {
             || self.custody.epoch.len() > MAX_DECLARED_ENTRIES
             || self.custody.salts.len() > MAX_DECLARED_ENTRIES
             || self.custody.acts.len() > MAX_DECLARED_ENTRIES
+            || self.custody.device_labels.len() > MAX_DECLARED_ENTRIES
         {
             return Err(DeclarationError::TooLarge);
         }
-        for pattern in &self.routes {
+        for pattern in self.routes.iter().chain(&self.custody.device_labels) {
             pattern.validate()?;
         }
         for offer in &self.offers {
@@ -387,6 +401,9 @@ pub struct CustodyGrant {
     /// The retained-content seal scope, as the application declared it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload_scope: Option<String>,
+    /// The device-key labels it may use, carrier and author alike.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub device_labels: Vec<NamePattern>,
 }
 
 /// The OS identity an owner pins an application's label to, per platform.
@@ -511,12 +528,14 @@ impl AppGrant {
             || self.custody.epoch.len() > MAX_DECLARED_ENTRIES
             || self.custody.salts.len() > MAX_DECLARED_ENTRIES
             || self.custody.acts.len() > MAX_DECLARED_ENTRIES
+            || self.custody.device_labels.len() > MAX_DECLARED_ENTRIES
         {
             return Err(DeclarationError::TooLarge);
         }
         self.routes
             .iter()
             .chain(&self.custody.epoch)
+            .chain(&self.custody.device_labels)
             .try_for_each(NamePattern::validate)?;
         if let Some(scope) = &self.custody.payload_scope {
             NamePattern::Exact(scope.clone()).validate()?;

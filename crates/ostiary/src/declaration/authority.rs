@@ -6,7 +6,9 @@
 
 //! The intersection of an application declaration and its owner grant.
 
-use super::{AppDeclaration, AppGrant, CustodyOperation, OfferedProjection, SaltSource, SaltUse};
+use super::{
+    AppDeclaration, AppGrant, CustodyOperation, NamePattern, OfferedProjection, SaltSource, SaltUse,
+};
 use crate::app_admission::{AppId, AppRouteId};
 
 fn salt_display(salt: &[u8]) -> String {
@@ -129,6 +131,24 @@ impl AppAuthority {
             return Err(self.undeclared(what()));
         }
         if !covered(&self.grant.custody.salts, &self.grant.custody.acts) {
+            return Err(self.not_granted(what()));
+        }
+        Ok(())
+    }
+
+    /// Whether this connection may use the device key named `label`, as a
+    /// carrier or an author; the operation is checked on its own.
+    ///
+    /// # Errors
+    ///
+    /// Undeclared or not granted when no pattern on that side covers `label`.
+    pub fn device_label(&self, label: &[u8]) -> Result<(), AuthorityRefusal> {
+        let what = || format!("the device key {}", salt_display(label));
+        let covered = |patterns: &[NamePattern]| patterns.iter().any(|p| p.matches_bytes(label));
+        if !covered(&self.declaration.custody.device_labels) {
+            return Err(self.undeclared(what()));
+        }
+        if !covered(&self.grant.custody.device_labels) {
             return Err(self.not_granted(what()));
         }
         Ok(())
