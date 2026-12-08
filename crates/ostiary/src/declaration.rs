@@ -122,6 +122,23 @@ pub enum CustodyOperation {
     /// Set this machine's entries in its device document, under device
     /// labels the app may use; custody derives the keys and signs.
     PublishDeviceEntries,
+    /// Enrolling a second machine, one operation per step. Custody makes and
+    /// reads each pairing message and holds the pairing; the app carries the
+    /// bytes between machines. First machine: open a pairing for the persona
+    /// in use and get its ticket.
+    PairingOpen,
+    /// Second machine: answer a ticket.
+    PairingAnswer,
+    /// First machine: take the answer; get the reveal and the code.
+    PairingAccept,
+    /// Second machine: take the reveal; get the code.
+    PairingReveal,
+    /// Either machine: say the codes were compared. Custody asks its owner.
+    PairingConfirm,
+    /// Second machine: install what the first issued, as a persona here.
+    PairingInstall,
+    /// Either machine: drop the open pairing.
+    PairingCancel,
 }
 
 impl CustodyOperation {
@@ -150,6 +167,13 @@ impl CustodyOperation {
             Self::DeviceAgreementKey => "device_agreement_key",
             Self::Documents => "documents",
             Self::PublishDeviceEntries => "publish_device_entries",
+            Self::PairingOpen => "pairing_open",
+            Self::PairingAnswer => "pairing_answer",
+            Self::PairingAccept => "pairing_accept",
+            Self::PairingReveal => "pairing_reveal",
+            Self::PairingConfirm => "pairing_confirm",
+            Self::PairingInstall => "pairing_install",
+            Self::PairingCancel => "pairing_cancel",
         }
     }
 }

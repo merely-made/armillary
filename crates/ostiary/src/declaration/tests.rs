@@ -318,6 +318,13 @@ fn device_operations_have_wire_names() {
             CustodyOperation::PublishDeviceEntries,
             "publish_device_entries",
         ),
+        (CustodyOperation::PairingOpen, "pairing_open"),
+        (CustodyOperation::PairingAnswer, "pairing_answer"),
+        (CustodyOperation::PairingAccept, "pairing_accept"),
+        (CustodyOperation::PairingReveal, "pairing_reveal"),
+        (CustodyOperation::PairingConfirm, "pairing_confirm"),
+        (CustodyOperation::PairingInstall, "pairing_install"),
+        (CustodyOperation::PairingCancel, "pairing_cancel"),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(
