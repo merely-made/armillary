@@ -329,6 +329,8 @@ fn device_operations_have_wire_names() {
             CustodyOperation::TakePersonaDocument,
             "take_persona_document",
         ),
+        (CustodyOperation::MakeRefresh, "make_refresh"),
+        (CustodyOperation::InstallRefresh, "install_refresh"),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(

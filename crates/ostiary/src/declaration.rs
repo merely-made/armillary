@@ -142,6 +142,11 @@ pub enum CustodyOperation {
     /// Hand custody a signed persona document for a persona it already
     /// holds one for; custody verifies it and keeps the later of the two.
     TakePersonaDocument,
+    /// After a rotation, on the machine that enrolled a device: custody
+    /// makes that device's sealed refresh message, for the app to carry.
+    MakeRefresh,
+    /// On the enrolled machine: custody opens its refresh and moves epoch.
+    InstallRefresh,
 }
 
 impl CustodyOperation {
@@ -178,6 +183,8 @@ impl CustodyOperation {
             Self::PairingInstall => "pairing_install",
             Self::PairingCancel => "pairing_cancel",
             Self::TakePersonaDocument => "take_persona_document",
+            Self::MakeRefresh => "make_refresh",
+            Self::InstallRefresh => "install_refresh",
         }
     }
 }
