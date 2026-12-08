@@ -139,6 +139,9 @@ pub enum CustodyOperation {
     PairingInstall,
     /// Either machine: drop the open pairing.
     PairingCancel,
+    /// Hand custody a signed persona document for a persona it already
+    /// holds one for; custody verifies it and keeps the later of the two.
+    TakePersonaDocument,
 }
 
 impl CustodyOperation {
@@ -174,6 +177,7 @@ impl CustodyOperation {
             Self::PairingConfirm => "pairing_confirm",
             Self::PairingInstall => "pairing_install",
             Self::PairingCancel => "pairing_cancel",
+            Self::TakePersonaDocument => "take_persona_document",
         }
     }
 }

@@ -325,6 +325,10 @@ fn device_operations_have_wire_names() {
         (CustodyOperation::PairingConfirm, "pairing_confirm"),
         (CustodyOperation::PairingInstall, "pairing_install"),
         (CustodyOperation::PairingCancel, "pairing_cancel"),
+        (
+            CustodyOperation::TakePersonaDocument,
+            "take_persona_document",
+        ),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(
