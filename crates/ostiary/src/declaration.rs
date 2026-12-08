@@ -114,6 +114,11 @@ pub enum CustodyOperation {
     DeviceAuthorKey,
     /// A signature with a device author key, made inside custody.
     DeviceAuthorSign,
+    /// A persona's signed public documents: its own and each device's.
+    Documents,
+    /// Set this machine's entries in its device document, under device
+    /// labels the app may use; custody derives the keys and signs.
+    PublishDeviceEntries,
 }
 
 impl CustodyOperation {
@@ -139,6 +144,8 @@ impl CustodyOperation {
             Self::DeviceCarrierKey => "device_carrier_key",
             Self::DeviceAuthorKey => "device_author_key",
             Self::DeviceAuthorSign => "device_author_sign",
+            Self::Documents => "documents",
+            Self::PublishDeviceEntries => "publish_device_entries",
         }
     }
 }

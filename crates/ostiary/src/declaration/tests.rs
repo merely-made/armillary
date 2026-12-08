@@ -309,6 +309,11 @@ fn device_operations_have_wire_names() {
         (CustodyOperation::DeviceCarrierKey, "device_carrier_key"),
         (CustodyOperation::DeviceAuthorKey, "device_author_key"),
         (CustodyOperation::DeviceAuthorSign, "device_author_sign"),
+        (CustodyOperation::Documents, "documents"),
+        (
+            CustodyOperation::PublishDeviceEntries,
+            "publish_device_entries",
+        ),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(
