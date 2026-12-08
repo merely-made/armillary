@@ -114,6 +114,9 @@ pub enum CustodyOperation {
     DeviceAuthorKey,
     /// A signature with a device author key, made inside custody.
     DeviceAuthorSign,
+    /// A device's X25519 key-agreement secret, for the transport that
+    /// agrees keys with it.
+    DeviceAgreementKey,
     /// A persona's signed public documents: its own and each device's.
     Documents,
     /// Set this machine's entries in its device document, under device
@@ -144,6 +147,7 @@ impl CustodyOperation {
             Self::DeviceCarrierKey => "device_carrier_key",
             Self::DeviceAuthorKey => "device_author_key",
             Self::DeviceAuthorSign => "device_author_sign",
+            Self::DeviceAgreementKey => "device_agreement_key",
             Self::Documents => "documents",
             Self::PublishDeviceEntries => "publish_device_entries",
         }

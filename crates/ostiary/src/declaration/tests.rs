@@ -309,6 +309,10 @@ fn device_operations_have_wire_names() {
         (CustodyOperation::DeviceCarrierKey, "device_carrier_key"),
         (CustodyOperation::DeviceAuthorKey, "device_author_key"),
         (CustodyOperation::DeviceAuthorSign, "device_author_sign"),
+        (
+            CustodyOperation::DeviceAgreementKey,
+            "device_agreement_key",
+        ),
         (CustodyOperation::Documents, "documents"),
         (
             CustodyOperation::PublishDeviceEntries,
