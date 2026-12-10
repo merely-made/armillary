@@ -321,11 +321,12 @@ pub struct CustodyUse {
     /// The epoch derivations it asks for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub epoch: Vec<EpochUse>,
-    /// The derived keys it asks to be released to it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub salts: Vec<SaltUse>,
+    /// Salts whose secret bytes it asks for, never signed or attested with
+    /// (dramatis persona document D105); a stored `salts` reads as this.
+    #[serde(alias = "salts", skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SaltUse>,
     /// The derived keys it asks djinn to sign or attest with, never releasing
-    /// them. A released namespace may also be signed or attested with.
+    /// them. A salt is a secret or an act, never both.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub acts: Vec<SaltUse>,
     /// The scope its retained-content payloads are sealed under. The scope
@@ -341,7 +342,7 @@ impl CustodyUse {
     pub fn is_empty(&self) -> bool {
         self.operations.is_empty()
             && self.epoch.is_empty()
-            && self.salts.is_empty()
+            && self.secrets.is_empty()
             && self.acts.is_empty()
             && self.payload_scope.is_none()
             && self.device_labels.is_empty()
@@ -389,7 +390,7 @@ impl AppDeclaration {
         if self.routes.len() > MAX_DECLARED_ENTRIES
             || self.offers.len() > MAX_DECLARED_ENTRIES
             || self.custody.epoch.len() > MAX_DECLARED_ENTRIES
-            || self.custody.salts.len() > MAX_DECLARED_ENTRIES
+            || self.custody.secrets.len() > MAX_DECLARED_ENTRIES
             || self.custody.acts.len() > MAX_DECLARED_ENTRIES
             || self.custody.device_labels.len() > MAX_DECLARED_ENTRIES
         {
@@ -415,16 +416,15 @@ impl AppDeclaration {
             NamePattern::Exact(scope.clone()).validate()?;
         }
         self.custody
-            .salts
+            .secrets
             .iter()
             .chain(&self.custody.acts)
             .try_for_each(|used| used.name.validate())
     }
 }
 
-/// The custody an owner grants one application: which calls, which epoch
-/// contexts, and which salts released or only signed and attested with, by
-/// namespace.
+/// The custody an owner grants one application, by namespace: calls, epoch
+/// contexts, secrets released and keys signed or attested with.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CustodyGrant {
@@ -432,8 +432,8 @@ pub struct CustodyGrant {
     pub operations: BTreeSet<CustodyOperation>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub epoch: Vec<NamePattern>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub salts: Vec<SaltUse>,
+    #[serde(alias = "salts", skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SaltUse>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub acts: Vec<SaltUse>,
     /// The retained-content seal scope, as the application declared it.
@@ -564,7 +564,7 @@ impl AppGrant {
         }
         if self.routes.len() > MAX_DECLARED_ENTRIES
             || self.custody.epoch.len() > MAX_DECLARED_ENTRIES
-            || self.custody.salts.len() > MAX_DECLARED_ENTRIES
+            || self.custody.secrets.len() > MAX_DECLARED_ENTRIES
             || self.custody.acts.len() > MAX_DECLARED_ENTRIES
             || self.custody.device_labels.len() > MAX_DECLARED_ENTRIES
         {
@@ -579,7 +579,7 @@ impl AppGrant {
             NamePattern::Exact(scope.clone()).validate()?;
         }
         self.custody
-            .salts
+            .secrets
             .iter()
             .chain(&self.custody.acts)
             .try_for_each(|used| used.name.validate())

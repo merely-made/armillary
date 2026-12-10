@@ -145,12 +145,12 @@ fn epoch_releases_match_the_declared_derivation_exactly() {
 #[test]
 fn salts_match_text_prefixes_over_bytes_and_acts_never_release() {
     let mut declaration = declaration();
-    declaration.custody.salts = vec![SaltUse::persona(SaltPattern::Prefix("app.place.".into()))];
+    declaration.custody.secrets = vec![SaltUse::persona(SaltPattern::Prefix("app.place.".into()))];
     declaration.custody.acts = vec![SaltUse::persona(SaltPattern::Prefix(
         "app/delegation/".into(),
     ))];
     let mut wide = grant();
-    wide.custody.salts = vec![SaltUse::persona(SaltPattern::Prefix("app.".into()))];
+    wide.custody.secrets = vec![SaltUse::persona(SaltPattern::Prefix("app.".into()))];
     wide.custody.acts = vec![SaltUse::persona(SaltPattern::Prefix("app/".into()))];
     let authority = AppAuthority::new(declaration, wide);
     assert!(
@@ -159,10 +159,11 @@ fn salts_match_text_prefixes_over_bytes_and_acts_never_release() {
             .is_ok()
     );
     assert!(
-        authority
-            .salt(SaltSource::Persona, b"app.place.p1", false)
-            .is_ok(),
-        "released covers acts"
+        matches!(
+            authority.salt(SaltSource::Persona, b"app.place.p1", false),
+            Err(AuthorityRefusal::Undeclared { .. })
+        ),
+        "a secret is never signed with"
     );
     let binary = [b"app/delegation/".as_slice(), &[0xff, 0x00, 0x9c]].concat();
     assert!(
@@ -201,7 +202,7 @@ fn salts_match_text_prefixes_over_bytes_and_acts_never_release() {
     let mut narrow = grant();
     narrow.custody.acts = vec![SaltUse::persona(SaltPattern::Prefix("app/".into()))];
     let mut declaration = super::tests::declaration();
-    declaration.custody.salts = vec![SaltUse::persona(SaltPattern::Prefix("app.place.".into()))];
+    declaration.custody.secrets = vec![SaltUse::persona(SaltPattern::Prefix("app.place.".into()))];
     let authority = AppAuthority::new(declaration, narrow);
     assert!(matches!(
         authority.salt(SaltSource::Persona, b"app.place.p1", true),
@@ -210,13 +211,44 @@ fn salts_match_text_prefixes_over_bytes_and_acts_never_release() {
 }
 
 #[test]
+fn a_salt_declared_both_ways_is_neither_and_stored_salts_read_as_secrets() {
+    let mut declaration = declaration();
+    declaration.custody.secrets = vec![SaltUse::persona(SaltPattern::Prefix("app.".into()))];
+    declaration.custody.acts = vec![SaltUse::persona(SaltPattern::Exact("app.writer".into()))];
+    let mut granted = grant();
+    granted.custody.secrets = declaration.custody.secrets.clone();
+    granted.custody.acts = declaration.custody.acts.clone();
+    let authority = AppAuthority::new(declaration, granted);
+    for secret in [true, false] {
+        assert!(
+            matches!(
+                authority.salt(SaltSource::Persona, b"app.writer", secret),
+                Err(AuthorityRefusal::Undeclared { .. })
+            ),
+            "secret {secret}"
+        );
+    }
+    assert!(authority.salt(SaltSource::Persona, b"app.sealed", true).is_ok());
+
+    let stored: CustodyGrant = serde_json::from_value(serde_json::json!({
+        "salts": [{"source": "persona", "name": {"prefix": "app."}}]
+    }))
+    .unwrap();
+    assert_eq!(stored.secrets.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&stored).unwrap(),
+        serde_json::json!({"secrets": [{"source": "persona", "name": {"prefix": "app."}}]})
+    );
+}
+
+#[test]
 fn a_delegation_scope_names_every_resource_in_its_domain() {
     let mut declaration = AppDeclaration::default();
-    declaration.custody.salts = vec![SaltUse::persona(SaltPattern::DelegationScope(
+    declaration.custody.secrets = vec![SaltUse::persona(SaltPattern::DelegationScope(
         "mere.knot".into(),
     ))];
     let mut wide = grant();
-    wide.custody.salts = declaration.custody.salts.clone();
+    wide.custody.secrets = declaration.custody.secrets.clone();
     assert!(
         declaration.validate().is_ok(),
         "the domain is text even though the salt is not"

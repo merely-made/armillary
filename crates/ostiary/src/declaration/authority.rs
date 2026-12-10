@@ -99,38 +99,39 @@ impl AppAuthority {
         Ok(())
     }
 
-    /// Whether the key `salt` derives from `source` may leave for this
-    /// connection (`released`), or only be signed or attested with. A released
-    /// namespace covers signing and attesting too.
+    /// Whether this connection may have the secret bytes of `salt` from
+    /// `source` (`secret`), or have djinn sign or attest with its key. A salt
+    /// the declaration names both ways is neither (dramatis persona document
+    /// D93, D105).
     pub fn salt(
         &self,
         source: SaltSource,
         salt: &[u8],
-        released: bool,
+        secret: bool,
     ) -> Result<(), AuthorityRefusal> {
         let what = || {
             let root = match source {
                 SaltSource::Persona => "persona",
                 SaltSource::Wallet => "wallet",
             };
-            let act = if released {
-                "release of"
+            let act = if secret {
+                "secret"
             } else {
                 "signature with"
             };
             format!("the {act} {root} key {}", salt_display(salt))
         };
-        let covered = |salts: &[SaltUse], acts: &[SaltUse]| {
-            salts.iter().any(|used| used.covers(source, salt))
-                || (!released && acts.iter().any(|used| used.covers(source, salt)))
+        let names = |uses: &[SaltUse]| uses.iter().any(|used| used.covers(source, salt));
+        let covered = |secrets: &[SaltUse], acts: &[SaltUse]| {
+            if secret { names(secrets) } else { names(acts) }
         };
-        if !covered(
-            &self.declaration.custody.salts,
-            &self.declaration.custody.acts,
-        ) {
+        let declared = &self.declaration.custody;
+        if !covered(&declared.secrets, &declared.acts)
+            || (names(&declared.secrets) && names(&declared.acts))
+        {
             return Err(self.undeclared(what()));
         }
-        if !covered(&self.grant.custody.salts, &self.grant.custody.acts) {
+        if !covered(&self.grant.custody.secrets, &self.grant.custody.acts) {
             return Err(self.not_granted(what()));
         }
         Ok(())
