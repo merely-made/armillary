@@ -363,6 +363,7 @@ fn device_operations_have_wire_names() {
         ),
         (CustodyOperation::MakeRefresh, "make_refresh"),
         (CustodyOperation::InstallRefresh, "install_refresh"),
+        (CustodyOperation::RosterDeviceId, "roster_device_id"),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(
@@ -370,6 +371,14 @@ fn device_operations_have_wire_names() {
             serde_json::json!(name)
         );
     }
+}
+
+#[test]
+fn a_declaration_can_name_the_roster_device_id() {
+    let declaration: AppDeclaration =
+        serde_json::from_str(r#"{"custody":{"operations":["roster_device_id"]}}"#).unwrap();
+    assert!(declaration.validate().is_ok());
+    assert!(declaration.custody.operations.contains(&CustodyOperation::RosterDeviceId));
 }
 
 #[test]
