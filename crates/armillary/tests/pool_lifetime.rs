@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::cell::RefCell;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -21,8 +15,6 @@ impl Drop for ExitProbe {
 }
 
 thread_local! {
-    // The notification comes from actual worker thread-local teardown, rather
-    // than job completion or a drop on the submitting thread.
     static EXIT: RefCell<Option<ExitProbe>> = const { RefCell::new(None) };
 }
 
@@ -69,7 +61,6 @@ fn last_drop_is_nonblocking_and_admitted_actor_still_completes() {
     });
     let returned = drop_done.recv_timeout(WAIT);
     let retired_early = exit.try_recv().is_ok();
-    // Unblock the actor even if a regression made pool drop wait for it.
     release.send(()).unwrap();
     actor.join().unwrap();
     dropper.join().unwrap();

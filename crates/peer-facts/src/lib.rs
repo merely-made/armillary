@@ -1,53 +1,28 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Who is on the other end of a local connection, as the OS says so:
-//! `SO_PEERCRED` on Linux, `getpeereid` (and `LOCAL_PEERPID`) on macOS and
-//! the BSDs, a Windows pipe client's token read through the pipe and its
-//! process read from one handle, and a signed code identity where a macOS
-//! peer's audit token satisfies a signing requirement.
-//!
-//! These are facts, not policy. Djinn's application door records them for
-//! each connection; custody-wire's custodian selects a principal by them and
-//! its client verifies the custodian. What a fact must be for a connection to
-//! be admitted is each caller's own rule.
-
 use serde::{Deserialize, Serialize};
 
-/// An OS-established peer identity. Never read from a message.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Peer {
-    /// A Unix-domain socket peer.
     Unix {
         uid: u32,
         gid: u32,
         pid: Option<i32>,
     },
-    /// A Windows named-pipe peer, by its token's user SID. `image` is the
-    /// peer's main executable path where the OS could say so: the fact a
-    /// policy pins its consent helper on.
     Windows {
         sid: String,
         pid: u32,
         #[serde(default)]
         image: Option<String>,
     },
-    /// A macOS peer whose code signature the native host verified.
     Signed {
         team: String,
         identifier: String,
-        /// The verified leaf certificate, where the native host observed it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         certificate_sha1: Option<String>,
     },
 }
 
 impl Peer {
-    /// A stable account key for per-principal budgets.
     pub fn account(&self) -> String {
         match self {
             Self::Unix { uid, .. } => format!("uid:{uid}"),
@@ -59,54 +34,35 @@ impl Peer {
     }
 }
 
-/// The signing requirement a macOS peer must satisfy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedIdentity {
     pub team: String,
     pub identifier: String,
-    /// Optionally require this exact leaf certificate, using Apple's
-    /// certificate-hash requirement syntax. A team may own other keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate_sha1: Option<String>,
 }
 
-/// One Windows process: its id and creation time. An id is reused once its
-/// process ends and its last handle closes; the pair is not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProcessKey {
     pub pid: u32,
-    /// Creation time, in 100-nanosecond intervals since 1601 (a `FILETIME`).
     pub created: u64,
 }
 
-/// What a Windows pipe client's token says, read through the pipe rather
-/// than by process id.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PipeToken {
-    /// The token user's SID.
     pub user: String,
-    /// The Remote Desktop session the client runs in.
     pub session: u32,
-    /// The mandatory integrity level's RID: [`PipeToken::MEDIUM`] for an
-    /// ordinary desktop process, lower for a sandboxed one.
     pub integrity: u32,
-    /// The AppContainer's SID, for a client running in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_container: Option<String>,
 }
 
 impl PipeToken {
-    /// `SECURITY_MANDATORY_MEDIUM_RID`.
     pub const MEDIUM: u32 = 0x2000;
 }
 
-/// What the OS said about a peer when it connected, kept so a caller can
-/// check a code signature afterwards against a requirement it learns later
-/// (an owner's grant, say). On macOS this holds the peer's audit token, which
-/// names the process exactly; a pid could be reused. On Windows it holds the
-/// client's token, read through the pipe, and the process the pipe recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Connected {
     pub peer: Peer,
@@ -119,7 +75,6 @@ pub struct Connected {
 }
 
 impl Connected {
-    /// A peer whose signature cannot be checked later.
     pub fn from_peer(peer: Peer) -> Self {
         Self {
             peer,
@@ -132,14 +87,6 @@ impl Connected {
         }
     }
 
-    /// The client of a connected pipe instance, read for a connect the server
-    /// saw complete at `connected_at` (from [`system_time`], taken as soon as
-    /// the connect returned). Its token is read through the pipe; its
-    /// process id, creation time and image come from one handle to the
-    /// process the pipe recorded, refused if that process was created after
-    /// `connected_at`, when its id must have been reused. Within the
-    /// granularity of process creation times, a process id cannot then name
-    /// another program. The peer's SID is the token's.
     #[cfg(windows)]
     pub fn pipe_client(handle: windows::HANDLE, connected_at: u64) -> std::io::Result<Self> {
         let (process, image) = windows::pipe_client_process(handle, connected_at)?;
@@ -155,7 +102,6 @@ impl Connected {
         })
     }
 
-    /// A Windows client's token, where it was read through the pipe.
     pub fn token(&self) -> Option<&PipeToken> {
         #[cfg(windows)]
         {
@@ -167,8 +113,6 @@ impl Connected {
         }
     }
 
-    /// The Windows process the pipe recorded, where it was read for the
-    /// connect.
     pub fn process(&self) -> Option<ProcessKey> {
         #[cfg(windows)]
         {
@@ -180,8 +124,6 @@ impl Connected {
         }
     }
 
-    /// The peer of a connected Unix-domain socket, with its audit token on
-    /// macOS.
     #[cfg(unix)]
     pub fn unix(fd: std::os::fd::RawFd) -> std::io::Result<Self> {
         Ok(Self {
@@ -191,8 +133,6 @@ impl Connected {
         })
     }
 
-    /// Whether the peer's code signature satisfies `team` and `identifier`.
-    /// Only macOS can say; elsewhere this is false.
     pub fn signed_as(&self, team: &str, identifier: &str) -> bool {
         #[cfg(target_os = "macos")]
         {
@@ -208,8 +148,6 @@ impl Connected {
     }
 }
 
-/// The first of `candidates` whose signing requirement the macOS peer on
-/// `fd` satisfies, checked against its audit token rather than a pid.
 #[cfg(target_os = "macos")]
 pub fn signed_peer(fd: std::os::fd::RawFd, candidates: &[SignedIdentity]) -> Option<Peer> {
     let token = macos::audit_token(fd)?;
@@ -303,8 +241,6 @@ mod tests {
         }
     }
 
-    /// The negative control: this ad-hoc-signed test binary satisfies no
-    /// team requirement, so it stays a plain uid peer.
     #[cfg(target_os = "macos")]
     #[test]
     fn an_unsigned_peer_never_passes_as_a_signed_identity() {

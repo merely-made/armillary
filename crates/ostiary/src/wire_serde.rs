@@ -1,22 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `Deserialize` for the two envelopes, with the derived shape: a `type` tag
-//! beside the variant's fields. Serde's internally tagged enums buffer the
-//! item and report it human-readable, so a payload inside could not tell it
-//! arrived as CBOR. Here each field is read from the format itself. As the
-//! derive did, keys the variant does not name are ignored.
-
 use serde::Deserialize;
 use serde::de::{Deserializer, Error};
 
 use super::{AppHostMessage, AppMessage, BrowserChallenge};
 use crate::app_admission::{AppAdmissionError, AppId};
 
-/// A field that is present, even as `null`, is `Some`.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
@@ -153,7 +140,6 @@ mod tests {
     };
     use serde::Serialize;
 
-    /// Records whether the format it crossed was human-readable.
     #[derive(Clone, Debug, PartialEq)]
     struct Probe(bool);
 
@@ -204,8 +190,6 @@ mod tests {
         for message in &messages {
             assert_eq!(&cbor(message), message);
         }
-        // Positive controls: serde's own internally tagged enum loses the
-        // binary format on the way in, and the probe tells the formats apart.
         #[derive(Debug, Serialize, Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         enum Derived {

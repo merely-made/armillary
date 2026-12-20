@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 #![cfg(feature = "tokio")]
 use armillary::tasks::{ResidentTasks, spawn_tracked, spawn_tracked_with_handle};
 use std::sync::Arc;
@@ -46,7 +40,6 @@ async fn reaped_panics_survive_until_report_and_drain_remains_reusable() {
         panic!("synthetic task failure")
     });
     started.await.unwrap();
-    // Poll the completed task to force the next spawn's reap path.
     tokio::task::yield_now().await;
     tasks.spawn(async {});
     let report = tasks.cancel_and_join().await;

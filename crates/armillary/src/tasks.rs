@@ -1,20 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Scoped async work. Draining is reusable; closing first refuses new work.
-//! A cancelled drain future leaves task ownership and observed results in the scope.
-
 use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex};
 use tokio::task::{JoinError, JoinSet};
 
 tokio::task_local! { static CURRENT: ResidentTasks; }
 
-/// Actual joined outcomes, including tasks reaped before shutdown.
-/// Open drains consume a report; terminal closes retain a cumulative report.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TaskReport {
     pub completed: usize,
@@ -28,7 +17,6 @@ impl TaskReport {
             .saturating_add(self.cancelled)
             .saturating_add(self.panicked)
     }
-    /// Cancellation was requested by the drain. Panics and rejected work remain failures.
     pub fn is_clean(&self) -> bool {
         self.panicked == 0 && self.rejected == 0
     }
@@ -69,7 +57,6 @@ struct Inner {
     drain: tokio::sync::Mutex<()>,
 }
 
-/// Clones share admission, task ownership and unconsumed completion results.
 #[derive(Clone, Default)]
 pub struct ResidentTasks(Arc<Inner>);
 impl ResidentTasks {
@@ -79,7 +66,6 @@ impl ResidentTasks {
     pub async fn scope<F: Future>(&self, future: F) -> F::Output {
         CURRENT.scope(self.clone(), future).await
     }
-    /// Return false when terminal close has fenced admission. The future is dropped.
     pub fn spawn<F>(&self, future: F) -> bool
     where
         F: Future<Output = ()> + Send + 'static,
@@ -113,8 +99,6 @@ impl ResidentTasks {
             .expect("task scope mutex poisoned")
             .closed
     }
-    /// Fence concurrent admission, then cancel and join the admitted tasks.
-    /// Repeated/concurrent terminal closes retain earlier terminal failures.
     pub async fn close_and_join(&self) -> TaskReport {
         self.0
             .state
@@ -123,14 +107,9 @@ impl ResidentTasks {
             .closed = true;
         self.cancel_and_join().await
     }
-    /// Cancel and join current work without changing admission.
-    /// Open scopes remain reusable; closed scopes retain their terminal report.
-    /// Work submitted after an open empty drain belongs to the next drain.
     pub async fn cancel_and_join(&self) -> TaskReport {
         let _drain = self.0.drain.lock().await;
         loop {
-            // Keep the JoinSet in the scope across await, so cancelling this future
-            // cannot detach ownership or discard already observed outcomes.
             let next = poll_fn(|cx| {
                 let mut state = self.0.state.lock().expect("task scope mutex poisoned");
                 state.tasks.abort_all();
@@ -156,7 +135,6 @@ impl ResidentTasks {
         }
     }
 }
-/// Track descendants inside a scope; outside a scope the caller chooses detached work.
 pub fn spawn_tracked<F>(future: F) -> bool
 where
     F: Future<Output = ()> + Send + 'static,
@@ -169,7 +147,6 @@ where
         }
     }
 }
-/// Rejection or cancellation closes the result channel; it never manufactures a result.
 pub fn spawn_tracked_with_handle<F, T>(future: F) -> tokio::sync::oneshot::Receiver<T>
 where
     F: Future<Output = T> + Send + 'static,

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Unix listener service and stale-socket ownership checks.
-
 use std::future::Future;
 
 use ostiary::local_endpoint::LocalStream;
@@ -27,7 +19,6 @@ where
     let LocalListener { listener, .. } = listener;
     loop {
         let (connection, _) = listener.accept().await?;
-        // The socket's mode already limits it to this user; record who.
         let peer = peer_facts::Connected::unix(connection.as_raw_fd()).ok();
         let handle = handle.clone();
         armillary::tasks::spawn_tracked(async move {
@@ -36,19 +27,9 @@ where
     }
 }
 
-/// Remove a stale socket owned by this effective user, preserving every
-/// other object at the endpoint path.
-///
-/// A second resident host must fail loudly rather than unlink the socket the
-/// first one is serving: the first would keep running, answering nobody. The
-/// device/inode recheck catches path replacement during the probe. The final
-/// path-based unlink still has a small same-directory race between that check
-/// and unlink; callers should place endpoints in a runtime directory whose
-/// parent cannot be modified by other users.
 #[cfg(feature = "door-serve")]
 #[cfg(unix)]
 pub async fn prepare_unix_endpoint(endpoint: &std::path::Path) -> Result<(), std::io::Error> {
-    // SAFETY: geteuid has no pointer arguments or other preconditions.
     let effective_uid = unsafe { libc::geteuid() };
     prepare_with_probe(endpoint, effective_uid, || async {
         tokio::net::UnixStream::connect(endpoint).await.map(drop)
@@ -83,8 +64,6 @@ where
         }
         Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            // A socket can disappear after the first lstat but before or
-            // during connect. Treat only an actually absent path as success.
             if endpoint_metadata(endpoint)?.is_none() {
                 return Ok(());
             }
@@ -166,7 +145,6 @@ mod unix_tests {
     }
 
     fn current_uid() -> u32 {
-        // SAFETY: geteuid has no pointer arguments or other preconditions.
         unsafe { libc::geteuid() }
     }
 
@@ -373,7 +351,6 @@ mod unix_tests {
             let retained_old_socket = directory.join("old.sock");
 
             let error = prepare_with_probe(&endpoint, current_uid(), || async move {
-                // Keep the old inode linked so the replacement cannot reuse it.
                 std::fs::rename(&probe_path, retained_old_socket)
                     .expect("move original socket aside");
                 if replacement == "file" {

@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared native connection to the first-party application door.
-//!
-//! [`AppConnection`] handles the hello, handshake, sequential typed exchanges,
-//! and request IDs used by the custody and projection clients. Djinn serves
-//! the other side; both use the envelopes in [`super::wire`] and frames in
-//! [`super::frame`]. Projection operations live in `super::projection`.
-//!
-//! The local transport establishes a same-user boundary. The self-declared
-//! application label is used by host route policy and is not executable
-//! authentication. Exchanges use `&mut self`, with one outstanding call.
-
 use crate::app_admission::{AppHello, AppId, AppRouteId, configured_app_endpoint};
 use crate::declaration::AppDeclaration;
 use crate::frame::{
@@ -33,7 +16,6 @@ pub enum AppClientError {
     Closed,
     #[error("the resident host refused: {0}")]
     Refused(String),
-    /// The door refused the hello, with its typed reason.
     #[error("the resident host refused the connection: {0}")]
     Admission(crate::app_admission::AppAdmissionError),
     #[error("expected {expected}, the host answered with {got}")]
@@ -61,7 +43,6 @@ impl From<serde_json::Error> for AppClientError {
     }
 }
 
-/// An open session against the resident host, as `app`.
 pub struct AppConnection {
     stream: Box<dyn LocalStream>,
     session: String,
@@ -74,24 +55,18 @@ impl AppConnection {
         Self { stream, session: "test".into(), next_id: 1 }
     }
 
-    /// Connect to the configured endpoint and complete the whole handshake:
-    /// hello, challenge, connect, connected.
     pub async fn open(app: AppId) -> Result<Self, AppClientError> {
         Self::open_at(&configured_app_endpoint(), app).await
     }
 
-    /// Connect to the configured endpoint and request one granted resident
-    /// route through the version-two hello.
     pub async fn open_route(app: AppId, route: AppRouteId) -> Result<Self, AppClientError> {
         Self::open_route_at(&configured_app_endpoint(), app, route).await
     }
 
-    /// The same, at an explicit endpoint. Tests and receipts use this.
     pub async fn open_at(endpoint: &str, app: AppId) -> Result<Self, AppClientError> {
         Self::open_with_hello(endpoint, AppHello::new(app)).await
     }
 
-    /// Route-aware connection at an explicit endpoint.
     pub async fn open_route_at(
         endpoint: &str,
         app: AppId,
@@ -100,8 +75,6 @@ impl AppConnection {
         Self::open_with_hello(endpoint, AppHello::for_route(app, route)).await
     }
 
-    /// Connect to the configured endpoint, request `route` and carry the
-    /// application's declaration.
     pub async fn open_declared_route(
         app: AppId,
         route: AppRouteId,
@@ -110,7 +83,6 @@ impl AppConnection {
         Self::open_declared_route_at(&configured_app_endpoint(), app, route, declaration).await
     }
 
-    /// Declared route-aware connection at an explicit endpoint.
     pub async fn open_declared_route_at(
         endpoint: &str,
         app: AppId,
@@ -125,15 +97,11 @@ impl AppConnection {
         Self::open_over(connect_local(endpoint).await?, hello).await
     }
 
-    /// Complete the whole handshake over a stream the caller already holds,
-    /// such as a channel a parent passed down, rather than dialing an
-    /// endpoint. [`Self::into_stream`] is the inverse.
     pub async fn open_over(
         mut stream: Box<dyn LocalStream>,
         hello: AppHello,
     ) -> Result<Self, AppClientError> {
         let app = hello.app.clone();
-        // A process Djinn launched carries its handle on every route hello.
         let hello = match (hello.route.is_some(), crate::launch::inherited()) {
             (true, Some(handle)) => hello.launched(handle),
             _ => hello,
@@ -189,15 +157,10 @@ impl AppConnection {
         })
     }
 
-    /// The session id the host admitted.
     pub fn session(&self) -> &str {
         &self.session
     }
 
-    /// The admitted stream, for a protocol other than this envelope to carry
-    /// from here on: the projection session's generated calls (capability
-    /// door W1, djinn-slimming D9). The host must hand its side over at the
-    /// same point.
     pub fn into_stream(self) -> Box<dyn LocalStream> {
         self.stream
     }
@@ -444,7 +407,6 @@ mod tests {
             assert!(matches!(connect, AppMessage::Connect { .. }));
             let connected = AppHostMessage::<(), (), ()>::Connected { app: hello.app, session: "s1".into() };
             write_cbor_message_async(&mut server, &connected).await.unwrap();
-            // From here the stream is no longer framed CBOR.
             let mut bytes = [0u8; 4];
             server.read_exact(&mut bytes).await.unwrap();
             assert_eq!(bytes, [0, 0xff, 0x0a, 7]);

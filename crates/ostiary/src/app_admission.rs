@@ -1,88 +1,37 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Admission for first-party native applications.
-//!
-//! The resident host already serves browsers, over an endpoint whose first
-//! gate is an extension-id allowlist. A first-party application is a
-//! different kind of caller and gets a **different endpoint**, rather than a
-//! seat in that allowlist: the browser gate's whole job is to be narrow, and
-//! widening it to admit a native app would weaken the one check keeping
-//! arbitrary extensions out.
-//!
-//! **What this gate does and does not decide.** It is the first of two, the
-//! same shape the browser path has: this says *a local first-party app of a
-//! known name is talking*, the host-owned route table grants a local route,
-//! and the ordinary session admission behind both still decides what that app
-//! may see. The self-declared hello grants nothing by itself.
-//!
-//! **What actually proves "first-party" is the endpoint's own permissions.**
-//! The socket lives in the user's runtime directory and the named pipe is
-//! created for the current user, so reaching it at all means running as the
-//! owner. The app id below is a *label*, not a credential: it tells the host
-//! and the operator which application is connected, and lets an owner turn
-//! one off. Treating a self-declared name as proof would be theatre, and it
-//! is not treated as such.
-
 use serde::{Deserialize, Serialize};
 
 use crate::declaration::{AppDeclaration, DeclarationError};
 
-/// Environment override for the first-party application endpoint.
 pub const APP_ENDPOINT_ENV: &str = "GRAPHSHELL_APP_ENDPOINT";
 
-/// The hello schema a first-party application opens with.
-///
-/// Distinct from the browser broker's, so a client that reaches the wrong
-/// endpoint is refused with a clear reason rather than half-speaking the
-/// other protocol.
 pub const APP_HELLO_SCHEMA: &str = "mere.graphshell/app-broker-hello/v1";
 
-/// Route-aware hello schema. Version one remains the installed-client
-/// identity default; version two names one host-configured resident route.
 pub const APP_ROUTE_HELLO_SCHEMA: &str = "mere.graphshell/app-broker-hello/v2";
 
-/// The route selected by the version-one hello.
 pub const APP_IDENTITY_ROUTE: &str = "identity";
 
 #[cfg(all(windows, feature = "native"))]
 const DEFAULT_WINDOWS_APP_ENDPOINT: &str = r"\\.\pipe\graphshell-device-app";
 
-/// Which application is connecting.
-///
-/// A plain name rather than a signed identity: see the module note on why
-/// this is a label. Lowercased on construction so `Turnstone` and `turnstone`
-/// are one application rather than two, one of which is silently not allowed.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AppId(String);
 
 impl AppId {
-    /// Name an application.
     pub fn new(id: impl AsRef<str>) -> Self {
         Self(id.as_ref().trim().to_ascii_lowercase())
     }
 
-    /// The name as matched.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// One host-local resident route key.
-///
-/// This is a routing label, not authority. Authority comes from the
-/// host-owned grant (Djinn's `AllowedAppRoutes`) selected after the
-/// owner-only door is reached.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AppRouteId(String);
 
 impl AppRouteId {
-    /// Validate and name a host-local resident route.
     pub fn new(id: impl Into<String>) -> Result<Self, AppAdmissionError> {
         let id = id.into();
         if id.is_empty() || id.chars().any(char::is_whitespace) {
@@ -91,12 +40,10 @@ impl AppRouteId {
         Ok(Self(id))
     }
 
-    /// The route selected by an installed version-one client.
     pub fn identity() -> Self {
         Self(APP_IDENTITY_ROUTE.to_string())
     }
 
-    /// The exact host-local routing key.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -114,43 +61,23 @@ impl std::fmt::Display for AppId {
     }
 }
 
-/// Why a first-party connection was refused. It crosses the wire as the
-/// host's refusal (capability door D24).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppAdmissionError {
-    /// The hello was not this endpoint's protocol.
     WrongSchema(String),
-    /// The application is not one this device admits.
     NotAllowed(AppId),
-    /// The application is known, but this route is not in its host grant.
     RouteNotGranted { app: AppId, route: AppRouteId },
-    /// An explicit owner denial takes precedence over every route grant.
     RouteDenied { app: AppId, route: AppRouteId },
-    /// The hello named no application.
     Unnamed,
-    /// The route key was empty or ambiguous.
     InvalidRoute(String),
-    /// A version-one hello attempted to smuggle a route selection.
     RouteOnLegacyHello,
-    /// A version-one hello carried a declaration.
     DeclarationOnLegacyHello,
-    /// The declaration was malformed.
     InvalidDeclaration(DeclarationError),
-    /// The owner grants this application by declaration, and its hello
-    /// declared nothing.
     DeclarationRequired(AppId),
-    /// The application's declaration does not name this route.
     RouteUndeclared { app: AppId, route: AppRouteId },
-    /// The owner pinned this label to an OS identity the peer does not have.
     IdentityMismatch { app: AppId, expected: String },
-    /// The hello's launch handle was malformed.
     InvalidLaunch,
-    /// Nobody has granted this application; its declaration is put to the
-    /// owner, and it may retry once the owner has answered (D23).
     AwaitingConsent(AppId),
-    /// The owner marks this application an agent, and the route is closed
-    /// to agents (D25).
     ClosedToAgents { app: AppId, route: AppRouteId },
 }
 
@@ -206,29 +133,19 @@ impl std::fmt::Display for AppAdmissionError {
 
 impl std::error::Error for AppAdmissionError {}
 
-/// First message on a first-party application connection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppHello {
-    /// Always [`APP_HELLO_SCHEMA`].
     pub schema: String,
-    /// Which application is speaking.
     pub app: AppId,
-    /// Version two's requested resident route. Absent on the installed
-    /// version-one hello, which always means [`APP_IDENTITY_ROUTE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<AppRouteId>,
-    /// What the application states it opens, offers and needs. Version two
-    /// only; absent keeps the hello byte-shaped for clients that predate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declaration: Option<AppDeclaration>,
-    /// The handle Djinn launched this process with, as 64 hex digits.
-    /// Version two only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<String>,
 }
 
 impl AppHello {
-    /// Open a connection as `app`.
     pub fn new(app: AppId) -> Self {
         Self {
             schema: APP_HELLO_SCHEMA.to_string(),
@@ -239,7 +156,6 @@ impl AppHello {
         }
     }
 
-    /// Open a route-aware connection as `app`.
     pub fn for_route(app: AppId, route: AppRouteId) -> Self {
         Self {
             schema: APP_ROUTE_HELLO_SCHEMA.to_string(),
@@ -250,22 +166,17 @@ impl AppHello {
         }
     }
 
-    /// Carry the handle Djinn launched this process with.
     pub fn launched(mut self, handle: LaunchHandle) -> Self {
         self.launch = Some(handle.to_hex());
         self
     }
 
-    /// Carry `declaration` on a route-aware hello.
     pub fn declaring(mut self, declaration: AppDeclaration) -> Self {
         self.declaration = Some(declaration);
         self
     }
 
-    /// Check the protocol and yield the application and route requested.
     pub fn accept(self) -> Result<AppRequest, AppAdmissionError> {
-        // Transparent serde can bypass `AppId::new`; normalize the wire value
-        // so case and surrounding spaces cannot create a second identity.
         let app = AppId::new(self.app.as_str());
         if app.as_str().is_empty() {
             return Err(AppAdmissionError::Unnamed);
@@ -285,8 +196,6 @@ impl AppHello {
                 .ok_or_else(|| AppAdmissionError::InvalidRoute(String::new()))?,
             _ => return Err(AppAdmissionError::WrongSchema(self.schema)),
         };
-        // Transparent serde can construct the type without calling `new`, so
-        // validate the wire value again at admission.
         let route = AppRouteId::new(route.0)?;
         if let Some(declaration) = &self.declaration {
             declaration
@@ -307,20 +216,15 @@ impl AppHello {
     }
 }
 
-/// The host-relevant facts from one accepted hello.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppRequest {
     pub app: AppId,
     pub route: AppRouteId,
-    /// The application's declaration, when its hello carried one.
     pub declaration: Option<AppDeclaration>,
-    /// The handle Djinn launched the process with, when its hello carried one.
     pub launch: Option<LaunchHandle>,
 }
 
 impl AppRequest {
-    /// A request without a declaration, as a host rechecking policy or a
-    /// client that predates declarations names one.
     pub fn new(app: AppId, route: AppRouteId) -> Self {
         Self {
             app,
@@ -331,10 +235,6 @@ impl AppRequest {
     }
 }
 
-/// A one-time secret Djinn hands a process it launches, by a pipe the child
-/// reads once. A connection carrying it is the launched process (or one it
-/// shared the secret with): within the same-user boundary, the Linux basis
-/// for an application's label.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LaunchHandle([u8; 32]);
 
@@ -370,7 +270,6 @@ impl std::fmt::Debug for LaunchHandle {
 }
 
 
-/// The per-user endpoint first-party applications connect to.
 #[cfg(all(
     feature = "native",
     any(unix, windows),
@@ -383,8 +282,6 @@ pub fn configured_app_endpoint() -> String {
         .unwrap_or_else(default_app_endpoint)
 }
 
-/// The platform default, ignoring the environment override. Only the device
-/// resident (installed or embedded) may bind it.
 #[cfg(all(
     feature = "native",
     any(unix, windows),
@@ -407,12 +304,6 @@ pub fn default_app_endpoint() -> String {
     }
 }
 
-/// The Unix socket path from the runtime directory, `XDG_DATA_HOME` and
-/// `HOME`. The runtime directory, so reaching the socket means being the
-/// owner. Without one (macOS never sets it) the socket goes in personae's
-/// vault directory, at the same user-only permissions; that derivation is
-/// copied from `personae::default_vault_dir` so the contract needs no
-/// Dramatis crate (djinn-slimming D8), and a test pins it.
 #[cfg(any(all(unix, feature = "native", not(target_arch = "wasm32")), test))]
 fn unix_app_endpoint(
     runtime: Option<std::ffi::OsString>,
@@ -462,9 +353,6 @@ mod tests {
     use super::*;
     use crate::declaration::AppGrant;
 
-    /// A browser reaching this endpoint is refused with a reason that says
-    /// where it should have gone, rather than failing deeper in as a
-    /// malformed frame.
     #[test]
     fn the_browser_hello_is_refused_by_schema() {
         let wrong = AppHello {
@@ -518,8 +406,6 @@ mod tests {
         );
     }
 
-    // That this endpoint differs from the browser door's is checked beside
-    // the browser door, in Graphshell's `native::device_broker`.
     #[cfg(all(
         feature = "native",
         any(unix, windows),

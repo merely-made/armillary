@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared local challenge and transcript binding. Labels are not credentials.
 use base64::Engine;
 use ostiary::wire::{BrowserChallenge, BROWSER_CHALLENGE_SCHEMA};
 const LINK_DOMAIN: &[u8] = b"mere.graphshell/native-messaging-link/v1";
@@ -17,12 +10,6 @@ pub enum LinkError {
     #[error("local nonce is not a 32-byte base64url value")]
     InvalidNonce,
 }
-/// A checked connect answer and its transcript link, for any local client.
-///
-/// The label is bound into the transcript, so a link minted for one client
-/// cannot be replayed as another even on the same challenge. What the label
-/// says is the caller's business: an extension origin for a browser, an
-/// application name for a first-party app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalLink {
     pub label: String,
@@ -32,9 +19,6 @@ pub struct LocalLink {
 }
 
 impl LocalLink {
-    /// Bind a client label and its answered nonces into a transcript link.
-    ///
-    /// Both browser and application adapters bind the same transcript.
     pub fn bind(
         label: String,
         challenge: &BrowserChallenge,

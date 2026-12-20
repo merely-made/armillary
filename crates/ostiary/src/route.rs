@@ -1,22 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A host-configured resident route: the value an app route grant names.
-//!
-//! Both halves need it. Admission ([`super::app_admission`]) maps a granted
-//! app route to one; Graphshell's endpoint catalog selects the registered
-//! endpoint it names after the carrier is admitted.
-
 use std::time::Duration;
 
-/// A host-configured catalog route for one browser or resident session.
-///
-/// The route is selected by the host after it admits the carrier. It is never
-/// accepted from a browser request, so the browser cannot switch itself to an
-/// endpoint the host did not choose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResidentEndpointRoute {
     id: String,
@@ -50,7 +33,6 @@ impl ResidentEndpointRoute {
     }
 }
 
-/// Why a host's configured resident route is unusable before admission.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ResidentEndpointRouteError {
     #[error("resident endpoint route id is empty or contains whitespace: {id:?}")]

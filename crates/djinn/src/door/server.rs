@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Application admission and connect, before any service-specific admission.
-//! The owner supplies route resolution; the shared door owns frame intake,
-//! hello validation and the nonce transcript. Custody does not require a
-//! projection session. A successful handshake does not send Connected: the
-//! selected service must finish its own admission first.
-
 use std::future::Future;
 use tokio::io::{AsyncRead, AsyncWrite};
 use ostiary::{
@@ -37,20 +28,11 @@ pub enum AppServerError {
 pub struct AdmittedApp {
     pub app: AppId,
     pub route: ResidentEndpointRoute,
-    /// What the OS said about the peer when it connected, where it would say.
-    /// The label above is the application's own statement; this is not.
     pub peer: Option<peer_facts::Peer>,
-    /// What the label rests on: a pinned OS identity the peer matched, or
-    /// development mode.
     pub basis: IdentityBasis,
-    /// What the connection declared and its owner granted; `None` for an
-    /// application admitted by label alone.
     pub authority: Option<AppAuthority>,
 }
 
-/// Snapshot owner grants once for each accepted same-user connection, and
-/// hand each with what the OS says about its peer. The listener tracks
-/// children using the surrounding resident task scope.
 pub async fn serve_on_with_peer<H, F>(listener: LocalListener, grants: AppRouteGrants, handle: H) -> std::io::Result<()>
 where
     H: Fn(Box<dyn LocalStream>, AllowedAppRoutes, Option<peer_facts::Connected>) -> F + Clone + Send + Sync + 'static,
@@ -61,10 +43,6 @@ where
         .await
 }
 
-/// Resolve the host-owned route, record what the OS said about the
-/// connection's peer and check it against an identity the owner pinned the
-/// label to. A resolver can include current provider leases; it must retain
-/// owner denials.
 pub async fn admit_from<R, Resolve>(
     reader: &mut R,
     connected: Option<peer_facts::Connected>,
@@ -84,16 +62,12 @@ where
     Ok(AdmittedApp { app: request.app, route, peer, basis, authority })
 }
 
-/// Tell the client why its hello was refused, as a typed frame, before the
-/// stream ends (capability door D24). Only an admission refusal crosses; a
-/// transport or framing failure ends the stream as before.
 pub async fn refuse<W: AsyncWrite + Unpin>(writer: &mut W, error: &AppServerError) -> Result<(), AppServerError> {
     let AppServerError::Admission(refusal) = error else { return Ok(()) };
     write_cbor_message_async(writer, &AppHostMessage::<(), (), ()>::Refused { refusal: refusal.clone() }).await?;
     Ok(())
 }
 
-/// Complete connect after the adapter has captured its per-session surface.
 pub async fn connect<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(reader: &mut R, writer: &mut W, app: &AppId) -> Result<Option<LocalLink>, AppServerError> {
     let challenge = BrowserChallenge::fresh()?;
     write_cbor_message_async(writer, &AppHostMessage::<(), (), ()>::Challenge { challenge: challenge.clone() }).await?;

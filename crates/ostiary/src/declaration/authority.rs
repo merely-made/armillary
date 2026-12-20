@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The intersection of an application declaration and its owner grant.
-
 use super::{
     AppDeclaration, AppGrant, CustodyOperation, NamePattern, OfferedProjection, SaltSource, SaltUse,
 };
@@ -20,7 +12,6 @@ fn salt_display(salt: &[u8]) -> String {
     shown
 }
 
-/// Why a declared application was refused something.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AuthorityRefusal {
     #[error("{app} did not declare {what}")]
@@ -29,8 +20,6 @@ pub enum AuthorityRefusal {
     NotGranted { app: AppId, what: String },
 }
 
-/// One connection's authority: what its declaration names and its owner's
-/// grant allows, both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppAuthority {
     declaration: AppDeclaration,
@@ -54,7 +43,6 @@ impl AppAuthority {
         &self.grant
     }
 
-    /// Whether this connection may make custody calls of `operation`.
     pub fn custody_operation(&self, operation: CustodyOperation) -> Result<(), AuthorityRefusal> {
         let what = || format!("the custody operation {}", operation.name());
         if !self.declaration.custody.operations.contains(&operation) {
@@ -66,7 +54,6 @@ impl AppAuthority {
         Ok(())
     }
 
-    /// Whether one epoch derivation may leave for this connection.
     pub fn epoch(
         &self,
         context: &str,
@@ -99,10 +86,6 @@ impl AppAuthority {
         Ok(())
     }
 
-    /// Whether this connection may have the secret bytes of `salt` from
-    /// `source` (`secret`), or have djinn sign or attest with its key. A salt
-    /// the declaration names both ways is neither (dramatis persona document
-    /// D93, D105).
     pub fn salt(
         &self,
         source: SaltSource,
@@ -137,12 +120,6 @@ impl AppAuthority {
         Ok(())
     }
 
-    /// Whether this connection may use the device key named `label`, as a
-    /// carrier or an author; the operation is checked on its own.
-    ///
-    /// # Errors
-    ///
-    /// Undeclared or not granted when no pattern on that side covers `label`.
     pub fn device_label(&self, label: &[u8]) -> Result<(), AuthorityRefusal> {
         let what = || format!("the device key {}", salt_display(label));
         let covered = |patterns: &[NamePattern]| patterns.iter().any(|p| p.matches_bytes(label));
@@ -155,8 +132,6 @@ impl AppAuthority {
         Ok(())
     }
 
-    /// The scope this connection's retained-content payloads are sealed
-    /// under: the one it declared, if the owner's grant names the same.
     pub fn payload_scope(&self) -> Result<&str, AuthorityRefusal> {
         let what = || "a retained-content seal scope".to_string();
         let declared = self
@@ -171,8 +146,6 @@ impl AppAuthority {
         }
     }
 
-    /// The offer this connection declared under `route`, if any. Whether
-    /// the owner lets it serve that offer is the host's projection policy.
     pub fn offer(&self, route: &AppRouteId) -> Result<&OfferedProjection, AuthorityRefusal> {
         self.declaration
             .offer(route)

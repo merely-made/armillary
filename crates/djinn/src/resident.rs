@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Ownership of a resident run, its graceful work stop, and its task fence.
-//!
-//! Product code assembles services inside [`Resident::run`], including its
-//! refresh and lock handling, and restores borrowed resources before `finish`.
-
 use armillary::tasks::{ResidentTasks, TaskReport};
 use std::{
     future::{Future, poll_fn},
@@ -16,7 +5,6 @@ use std::{
     task::Poll,
 };
 
-/// A named run failure and any later failure while stopping product work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunFailure {
     pub source: &'static str,
@@ -44,7 +32,6 @@ impl std::fmt::Display for RunFailure {
 }
 impl std::error::Error for RunFailure {}
 
-/// A service ending is unexpected, including an ordinary successful return.
 pub struct Service<'a> {
     name: &'static str,
     future: Pin<Box<dyn Future<Output = Result<(), String>> + 'a>>,
@@ -58,8 +45,6 @@ impl<'a> Service<'a> {
     }
 }
 
-/// Marks a selected product maintenance action until its awaited work finishes.
-/// Idle event watchers do not hold a guard, so they never delay shutdown.
 #[derive(Clone, Default)]
 pub struct MaintenanceActivity(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 impl MaintenanceActivity {
@@ -74,7 +59,6 @@ impl MaintenanceActivity {
         self.0.load(std::sync::atomic::Ordering::SeqCst) != 0
     }
 }
-/// Held around the complete selected maintenance action, including its awaits.
 pub struct MaintenanceGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 impl Drop for MaintenanceGuard {
     fn drop(&mut self) {
@@ -82,11 +66,6 @@ impl Drop for MaintenanceGuard {
     }
 }
 
-/// Run services and the product control loop until one ends. Then request
-/// graceful work stop and wait for it, without polling a completed future again.
-/// The control future owns product-specific refresh, lock and stop handling;
-/// an `Ok` return means a requested stop. `works` is absent when disabled.
-/// Futures may borrow product state and need not be `Send`.
 pub async fn supervise<'a, C, W>(
     services: Vec<Service<'a>>,
     control: C,
@@ -108,8 +87,6 @@ where
     .await
 }
 
-/// Like `supervise`, also polling product maintenance while work drains.
-/// Once maintenance completes it is not polled again.
 pub async fn supervise_with_maintenance<'a, C, W, M>(
     mut services: Vec<Service<'a>>,
     control: C,
@@ -132,8 +109,6 @@ where
         Works(Result<(), String>),
     }
     let ended = poll_fn(|cx| {
-        // Once selected, a product action has the same atomicity as a branch
-        // body in the original select loop: finish it before observing exits.
         if activity.active() {
             if let Some(active) = maintenance.as_mut() {
                 if active.as_mut().poll(cx).is_ready() {
@@ -227,7 +202,6 @@ where
     outcome
 }
 
-/// Owns the tracked task scope for one application run.
 pub struct Resident {
     tasks: ResidentTasks,
 }
@@ -243,14 +217,10 @@ impl Resident {
         }
     }
 
-    /// Retain a join handle when the caller may cancel the run future.
     pub fn drain_handle(&self) -> ResidentDrain {
         ResidentDrain(self.tasks.clone())
     }
 
-    /// Run startup and services inside the task scope, then fence and join all
-    /// tracked children. If cancelled, a background drain fences the scope;
-    /// the caller remains responsible for product shutdown on cancellation.
     pub async fn run<F>(self, run: F) -> DrainedResident
     where
         F: Future<Output = Result<(), RunFailure>>,
@@ -262,7 +232,6 @@ impl Resident {
         DrainedResident { outcome, tasks }
     }
 }
-/// Allows a cancelled run's owner to wait for all children before product close.
 #[derive(Clone)]
 pub struct ResidentDrain(ResidentTasks);
 impl ResidentDrain {
@@ -275,8 +244,6 @@ struct DrainOnDrop(Option<ResidentTasks>);
 impl Drop for DrainOnDrop {
     fn drop(&mut self) {
         if let Some(tasks) = self.0.take() {
-            // Poll once here so admission is fenced before the cancelled run
-            // returns control to its owner; joining can then finish in the runtime.
             let mut drain = Box::pin(async move {
                 tasks.close_and_join().await;
             });
@@ -290,7 +257,6 @@ impl Drop for DrainOnDrop {
     }
 }
 
-/// Run and child results remain available even if product shutdown fails.
 pub struct DrainedResident {
     pub outcome: Result<(), RunFailure>,
     pub tasks: TaskReport,
@@ -301,7 +267,6 @@ pub struct ResidentReport<E> {
     pub shutdown: Result<(), E>,
 }
 impl DrainedResident {
-    /// Invoke product shutdown after the caller has restored borrowed resources.
     pub async fn finish<F, Fut, E>(self, shutdown: F) -> ResidentReport<E>
     where
         F: FnOnce() -> Fut,

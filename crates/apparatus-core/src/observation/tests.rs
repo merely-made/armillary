@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn limits() -> RetentionLimits {
@@ -85,7 +79,7 @@ fn count_eviction_and_slow_readers_are_independent() {
     assert_eq!(sequences(&slow_batch), [2, 3, 4]);
     assert_eq!(gap_ranges(&slow_batch), [(1, 2)]);
     assert_eq!(slow_batch.stats.loss.evicted, 1);
-    assert_eq!(earlier.records[0].payload, "one"); // copied batch survives eviction
+    assert_eq!(earlier.records[0].payload, "one");
 }
 
 #[test]
@@ -93,7 +87,6 @@ fn byte_limit_accounts_envelope_and_payload_and_evicts_before_admission() {
     let mut store = store(limits());
     record(&mut store, "abc", 0);
     let bytes = store.stats().retained_bytes;
-    // u16 schema + length-prefixed run/source + sequence + duration + seven tags + payload.
     assert_eq!(bytes, 2 + (8 + 3) + (8 + 6) + 8 + 12 + 7 + 3);
     store
         .set_limits(

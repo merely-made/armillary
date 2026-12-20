@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! macOS audit-token and code-signature observations.
-
 use std::ffi::c_void;
 
 type CFTypeRef = *const c_void;
@@ -75,17 +67,14 @@ struct Owned(CFTypeRef);
 impl Drop for Owned {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: a +1 reference this wrapper owns.
             unsafe { CFRelease(self.0) };
         }
     }
 }
 
-/// `LOCAL_PEERTOKEN` (6 under `SOL_LOCAL`): the peer's audit token.
 pub fn audit_token(fd: std::os::fd::RawFd) -> Option<[u8; 32]> {
     let mut token = [0u8; 32];
     let mut len = token.len() as libc::socklen_t;
-    // SAFETY: `token` is valid for `len` bytes.
     let rc = unsafe { libc::getsockopt(fd, 0, 6, token.as_mut_ptr().cast(), &mut len) };
     (rc == 0 && len as usize == token.len()).then_some(token)
 }
@@ -101,8 +90,6 @@ pub fn signer(token: &[u8; 32], identity: &super::SignedIdentity) -> Option<Stri
         &identity.identifier,
         identity.certificate_sha1.as_deref(),
     )?;
-    // SAFETY: Security returns a retained dictionary. Its certificate array
-    // and first (leaf) certificate remain borrowed until the dictionary drops.
     unsafe {
         let mut information = std::ptr::null();
         if SecCodeCopySigningInformation(code.0, 1 << 1, &mut information) != 0
@@ -166,8 +153,6 @@ fn verified_code(
     certificate: Option<&str>,
 ) -> Option<Owned> {
     let text = requirement(team, identifier, certificate)?;
-    // SAFETY: every CF object is created here, owned by `Owned` and
-    // released on every path; the requirement text is validated ASCII.
     unsafe {
         let data = Owned(CFDataCreate(
             std::ptr::null(),

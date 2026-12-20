@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{collections::VecDeque, fmt, time::Duration};
 
 macro_rules! identity {
@@ -29,7 +23,6 @@ identity!(SourceId);
 identity!(SourceBootId);
 identity!(OperationId);
 
-/// A record identity. Sequence numbers have meaning only within this run/source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RecordRef {
@@ -38,7 +31,6 @@ pub struct RecordRef {
     pub sequence: u64,
 }
 
-/// A product-defined subject. Apparatus neither resolves nor controls it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SubjectRef {
@@ -46,12 +38,10 @@ pub struct SubjectRef {
     pub id: String,
 }
 
-/// Producer-supplied correlation. Missing information remains absent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ObservationMetadata {
     pub source_boot: Option<SourceBootId>,
-    /// Producer clock elapsed time; never compared with host receipt time.
     pub source_time: Option<Duration>,
     pub operation: Option<OperationId>,
     pub cause: Option<RecordRef>,
@@ -65,19 +55,15 @@ pub struct ObservationMetadata {
 pub struct Envelope {
     pub schema_version: u16,
     pub reference: RecordRef,
-    /// Elapsed host monotonic time, supplied by the collecting product.
     pub receipt_time: Duration,
     pub metadata: ObservationMetadata,
 }
 
-/// A product-owned, already redacted payload and its diagnostic context.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Observation<P> {
     pub envelope: Envelope,
     pub payload: P,
-    /// Original admission accounting: canonical envelope plus producer-declared
-    /// encoded payload bytes. Mapping a batch does not recompute this field.
     pub accounted_bytes: usize,
 }
 
@@ -86,7 +72,6 @@ pub struct Observation<P> {
 pub struct RetentionLimits {
     pub max_records: usize,
     pub max_bytes: usize,
-    /// Expire at this age. A zero in any field disables retention.
     pub max_age: Duration,
 }
 
@@ -96,8 +81,6 @@ impl RetentionLimits {
     }
 }
 
-/// Counters are cumulative within a store run and saturate at u64::MAX.
-/// They describe observed loss, never inferred missing producer coverage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LossSummary {
@@ -123,9 +106,6 @@ pub struct StoreStats {
     pub loss: LossSummary,
 }
 
-/// Independent reader position. Fields are private so arbitrary cursor jumps
-/// cannot disguise omitted records. Serialize a cursor for inspection, not reuse
-/// against a separately constructed store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Cursor {
@@ -141,9 +121,6 @@ impl Cursor {
     }
 }
 
-/// Unavailable records in the half-open range [first_sequence, next_sequence).
-/// Cumulative loss counters describe why the store lost records; a gap does not
-/// guess an individual reason after the record itself has been discarded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Gap {
@@ -165,7 +142,6 @@ pub struct RunBoundary {
     pub current_generation: u64,
 }
 
-/// Immutable copied records. Reading does not remove records for other readers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Batch<P> {
@@ -177,7 +153,6 @@ pub struct Batch<P> {
 }
 
 impl<P> Batch<P> {
-    /// Change a product's receipt payload without losing envelope or loss data.
     pub fn map_payload<Q>(self, mut map: impl FnMut(P) -> Q) -> Batch<Q> {
         Batch {
             records: self
@@ -233,23 +208,12 @@ impl fmt::Display for StoreError {
 }
 impl std::error::Error for StoreError {}
 
-/// Reset returns the old run's final statistics and explicitly discarded count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResetReport {
     pub previous: StoreStats,
     pub discarded_records: usize,
 }
 
-/// A bounded observation copy, not a durable journal or operation authority.
-///
-/// Products bound and redact payload construction before calling `record`.
-/// The caller supplies the length of its chosen encoded payload. Apparatus
-/// cannot validate that length for generic P; false accounting defeats byte
-/// bounds. This limits accounted encoded bytes, not allocator memory or JSON
-/// export size. Envelope accounting is deterministic: u16 version, u64 sequence,
-/// durations as u64 seconds + u32 nanos, strings as u64 length + UTF-8 bytes,
-/// u64 revisions/frames, and a one-byte tag for every optional field.
-/// No queue, exporter, wall clock or runtime is installed by this store.
 pub struct ObservationStore<P> {
     run: RunId,
     source: SourceId,
@@ -281,7 +245,6 @@ impl<P> ObservationStore<P> {
         self.limits
     }
 
-    /// Does not advance time; call `expire` for a current-time inspection.
     pub fn stats(&self) -> StoreStats {
         StoreStats {
             run: self.run.clone(),
@@ -296,11 +259,9 @@ impl<P> ObservationStore<P> {
         }
     }
 
-    /// Starts at the run beginning, so preexisting loss is visible as a gap.
     pub fn cursor(&self) -> Cursor {
         self.cursor_at(1)
     }
-    /// Explicitly starts after existing records; earlier coverage is not requested.
     pub fn tail_cursor(&self) -> Cursor {
         self.cursor_at(self.next_sequence)
     }
@@ -354,7 +315,6 @@ impl<P> ObservationStore<P> {
         Ok(self.stats())
     }
 
-    /// Reconfiguration immediately enforces the new bounds.
     pub fn set_limits(&mut self, limits: RetentionLimits, now: Duration) -> Result<(), StoreError> {
         self.validate_time(now)?;
         self.limits = limits;
@@ -407,7 +367,6 @@ impl<P> ObservationStore<P> {
             return Ok(Admission::Rejected { reference, reason });
         }
         let accounted_bytes = accounted.unwrap();
-        // Evict before insertion, including arithmetic overflow avoidance.
         while self.records.len() >= self.limits.max_records
             || self.bytes > self.limits.max_bytes - accounted_bytes
         {
@@ -423,8 +382,6 @@ impl<P> ObservationStore<P> {
         Ok(Admission::Retained(reference))
     }
 
-    /// Records a known count lost before admission (for example at bounded ingress).
-    /// The caller supplies actual loss; unavailable instrumentation is not a drop.
     pub fn note_dropped(&mut self, count: u64, now: Duration) -> Result<(), StoreError> {
         self.validate_time(now)?;
         let following = self
@@ -438,10 +395,6 @@ impl<P> ObservationStore<P> {
         Ok(())
     }
 
-    /// Clears storage and per-run counters. Products must supply a unique run
-    /// identity, never reusing an earlier run identity. The immediately previous
-    /// identity is rejected; retaining an unbounded history of IDs is avoided.
-    /// `now` starts the new run's independent monotonic clock.
     pub fn reset(&mut self, run: RunId, now: Duration) -> Result<ResetReport, StoreError> {
         if run == self.run {
             return Err(StoreError::RunNotChanged);
@@ -465,9 +418,6 @@ impl<P> ObservationStore<P> {
         })
     }
 
-    /// Returns at most min(max_records, retained count) copied records. Gaps may
-    /// occur between records; stopping at the batch limit never skips a retained
-    /// record. Zero returns statistics/boundary but leaves the cursor unchanged.
     pub fn read(
         &mut self,
         cursor: &mut Cursor,
@@ -514,9 +464,6 @@ impl<P> ObservationStore<P> {
                 next = sequence + 1;
                 records.push(record.clone());
             }
-            // Advance past trailing unavailable sequences only if every remaining
-            // retained record was returned. A full batch leaves its successor for
-            // the next read, where any preceding gap is reported.
             let unread_retained = self
                 .records
                 .back()
@@ -556,7 +503,6 @@ fn envelope_bytes(envelope: &Envelope) -> Option<usize> {
             .checked_add(8)
     }
     let metadata = &envelope.metadata;
-    // version, reference, receipt duration and seven presence tags.
     let mut bytes = 2usize
         .checked_add(reference(&envelope.reference)?)?
         .checked_add(12 + 7)?;

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# The door contract (ostiary) and Djinn, each fixture one feature tier.
-# castellan-client's fixtures live in Dramatis.
 cd "$(dirname "$0")"
 metadata_dir="${DJINN_METADATA_DIR:-${TMPDIR:-/tmp}/djinn-fixture-metadata}"
 mkdir -p "$metadata_dir"

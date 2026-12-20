@@ -1,28 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Channel routes: a route whose session becomes a byte stream.
-//!
-//! After `Connected`, the application sends exactly one `Call` naming what it
-//! wants opened, in the route's own type. The host answers with
-//! [`ChannelOpened`] or a `Failure`. From the byte after that answer's frame
-//! the conversation carries the provider's raw bytes, in both directions,
-//! until either side closes it. The host stays in the middle: it proxies the
-//! bytes, so closing its side revokes the channel (Mere's capability door,
-//! N1's proxied channel).
-//!
-//! Frames are read exactly, header then body, so no raw byte is consumed as
-//! part of the opening exchange.
-
 use serde::{Deserialize, Serialize};
 
-/// Schema of the answer that opens a channel.
 pub const CHANNEL_OPENED_SCHEMA: &str = "mere.djinn/channel-opened/v1";
 
-/// The host's answer to a channel route's opening call. Raw bytes follow it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChannelOpened {
@@ -50,8 +29,6 @@ mod native {
     use crate::local_endpoint::LocalStream;
 
     impl AppConnection {
-        /// Open this session's channel with the route's typed call and hand
-        /// back the stream, which carries raw bytes from here on.
         pub async fn open_channel<C: serde::Serialize>(
             mut self,
             open: C,
@@ -74,8 +51,6 @@ mod serve {
     use crate::wire::{AppHostMessage, AppMessage};
     use tokio::io::{AsyncRead, AsyncWrite};
 
-    /// Read a channel route's opening call. `None` when the application
-    /// closed first; any other message is refused and ends the session.
     pub async fn read_channel_open<R, C>(reader: &mut R) -> Result<Option<(u64, C)>, ChannelError>
     where
         R: AsyncRead + Unpin,
@@ -88,7 +63,6 @@ mod serve {
         }
     }
 
-    /// Answer the opening call; raw bytes follow on both halves.
     pub async fn answer_channel_open<W: AsyncWrite + Unpin>(
         writer: &mut W,
         id: u64,
@@ -103,7 +77,6 @@ mod serve {
         .await
     }
 
-    /// Refuse the opening call; the session ends.
     pub async fn refuse_channel_open<W: AsyncWrite + Unpin>(
         writer: &mut W,
         message: impl Into<String>,
@@ -148,8 +121,6 @@ mod tests {
             let (id, open) = read_channel_open::<_, Open>(&mut reader).await.unwrap().unwrap();
             assert_eq!(open.target, "device");
             answer_channel_open(&mut writer, id).await.unwrap();
-            // Written with the answer's frame still in flight: none of it may be
-            // taken for framing.
             writer.write_all(b"host-first").await.unwrap();
             let mut got = [0u8; 9];
             reader.read_exact(&mut got).await.unwrap();

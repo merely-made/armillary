@@ -1,37 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-
-//! Launching an application with a handle (capability door plan, I1).
-//!
-//! Linux has no code signature to read from a peer, so Djinn starts the
-//! application itself and hands it a one-time [`LaunchHandle`] on descriptor
-//! [`ostiary::launch::LAUNCH_FD`], which the child claims through `ostiary::launch`. The door
-//! admits the label while the handle is live for that application.
-//!
-//! Windows needs no secret (capability door plan, D11). Djinn holds the
-//! launched process's handle, so its id names no other process until Djinn
-//! lets go, and the door admits the label when the pipe recorded that
-//! process, by id and creation time. Its children are not the application,
-//! as on Linux.
-
 use ostiary::app_admission::LaunchHandle;
 #[cfg(unix)]
 use ostiary::launch::{LAUNCH_FD, LAUNCH_FD_ENV};
 
-/// A process Djinn launched, with the handle its connections carry.
 #[cfg(all(feature = "door-serve", unix))]
 pub struct Launched {
     pub child: std::process::Child,
     pub handle: LaunchHandle,
 }
 
-/// Start `program` with `args` as `app`, registering a fresh handle in
-/// `grants` before it runs. The handle stays live until [`end`] is called;
-/// a caller ends it when the child exits.
 #[cfg(all(feature = "door-serve", unix))]
 pub fn launch(
     grants: &crate::door::app_admission::AppRouteGrants,
@@ -44,7 +20,6 @@ pub fn launch(
     launch_command(grants, app, command)
 }
 
-/// [`launch`] for a command the caller has configured (its stdio, say).
 #[cfg(all(feature = "door-serve", unix))]
 pub fn launch_command(
     grants: &crate::door::app_admission::AppRouteGrants,
@@ -60,19 +35,15 @@ pub fn launch_command(
     let handle = LaunchHandle::from_bytes(bytes);
 
     let mut fds = [0i32; 2];
-    // SAFETY: `fds` is valid for two descriptors.
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: both descriptors were just created and are owned here.
     let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-    // The handle fits a pipe buffer, so writing before the child runs cannot block.
     std::fs::File::from(write).write_all(handle.as_bytes())?;
 
     grants.update(|routes| routes.begin_launch(handle, app.clone()));
     let read_fd = read.as_raw_fd();
     command.env(LAUNCH_FD_ENV, LAUNCH_FD.to_string());
-    // SAFETY: only async-signal-safe calls (dup2) run between fork and exec.
     unsafe {
         command.pre_exec(move || {
             if libc::dup2(read_fd, LAUNCH_FD) < 0 {
@@ -93,26 +64,17 @@ pub fn launch_command(
     }
 }
 
-/// Stop accepting `handle`: its process exited.
 #[cfg(feature = "door-serve")]
 pub fn end(grants: &crate::door::app_admission::AppRouteGrants, handle: &LaunchHandle) {
     grants.update(|routes| routes.end_launch(handle));
 }
 
-/// A process Djinn launched on Windows. `child` holds the process's handle,
-/// which keeps its id from naming another process; drop it only after
-/// [`end_process`].
 #[cfg(all(feature = "door-serve", windows))]
 pub struct Launched {
     pub child: std::process::Child,
     pub process: peer_facts::ProcessKey,
 }
 
-/// Start `program` with `args` as `app`, accepting the process's own
-/// connections as `app` until [`end_process`] is called; a caller ends it
-/// when the child exits. The process is registered just after it starts, so
-/// it should connect after it has started: a connection racing its creation
-/// is refused, not mistaken.
 #[cfg(all(feature = "door-serve", windows))]
 pub fn launch(
     grants: &crate::door::app_admission::AppRouteGrants,
@@ -125,7 +87,6 @@ pub fn launch(
     launch_command(grants, app, command)
 }
 
-/// [`launch`] for a command the caller has configured (its stdio, say).
 #[cfg(all(feature = "door-serve", windows))]
 pub fn launch_command(
     grants: &crate::door::app_admission::AppRouteGrants,
@@ -147,7 +108,6 @@ pub fn launch_command(
     Ok(Launched { child, process })
 }
 
-/// Stop accepting connections from `process`: it exited.
 #[cfg(feature = "door-serve")]
 pub fn end_process(grants: &crate::door::app_admission::AppRouteGrants, process: &peer_facts::ProcessKey) {
     grants.update(|routes| routes.end_process(process));
@@ -179,8 +139,6 @@ mod tests {
     #[test]
     fn a_launched_child_that_claims_first_leaves_its_own_children_nothing() {
         let grants = AppRouteGrants::new(AllowedAppRoutes::none());
-        // What claim does in a launched process: read the handle, then a
-        // grandchild finds neither the variable nor an open descriptor 3.
         let script = format!(
             "od -An -tx1 <&{LAUNCH_FD} >/dev/null; exec {LAUNCH_FD}<&-; unset {LAUNCH_FD_ENV}; \
              sh -c 'test -z \"${LAUNCH_FD_ENV}\" && ! od -An -tx1 <&{LAUNCH_FD} 2>/dev/null && echo clean'"

@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The owner-only local transport both resident doors are served over.
-//!
-//! Graphshell serves two kinds of local caller — a browser relay and a
-//! first-party application — on two endpoints. What reaches either one is the
-//! same fact: a process running as this user. That check is transport work,
-//! not door work, so it lives here once. A second door written against its own
-//! copy of the listener would be a second copy of a security check, and copies
-//! drift.
-//!
-//! **What the transport proves.** On Unix the socket is created in the runtime
-//! directory at `0600`, so the filesystem does the proving. A Windows named
-//! pipe's default access list lets every account read it, so the door's pipe
-//! carries its own (SYSTEM and this user, nothing inherited) and refuses
-//! remote clients, and the client's token, read through the pipe, is compared
-//! against this process's user before a byte is read. Neither says *which*
-//! application is speaking; that is the door's business, above this layer.
-
 #[cfg(feature = "door-serve")]
 use std::future::Future;
 
@@ -38,10 +15,6 @@ pub use unix::prepare_unix_endpoint;
 #[cfg(all(feature = "door-serve", unix))]
 use unix::serve_platform;
 
-/// A bound local endpoint, ready to accept connections.
-///
-/// Keeping the platform listener here lets callers establish that their
-/// endpoint is available before reporting readiness.
 #[cfg(feature = "door-serve")]
 pub struct LocalListener {
     #[cfg(windows)]
@@ -58,7 +31,6 @@ pub struct LocalListener {
 
 #[cfg(feature = "door-serve")]
 impl LocalListener {
-    /// Prepare and bind a local endpoint.
     pub async fn bind(endpoint: &str, what: &'static str) -> Result<Self, std::io::Error> {
         #[cfg(windows)]
         let user = peer_facts::current_user_sid()?;
@@ -88,7 +60,6 @@ impl LocalListener {
         })
     }
 
-    /// Accept owner-only connections forever, handing each to `handle`.
     pub async fn serve<H, F>(self, handle: H) -> Result<(), std::io::Error>
     where
         H: Fn(Box<dyn LocalStream>) -> F + Clone + Send + 'static,
@@ -98,9 +69,6 @@ impl LocalListener {
             .await
     }
 
-    /// [`Self::serve`], handing each connection with what the OS says about
-    /// its peer, kept for a later signature check. `None` where the OS would
-    /// not say; Windows connections from another user are refused before this.
     pub async fn serve_with_peer<H, F>(self, handle: H) -> Result<(), std::io::Error>
     where
         H: Fn(Box<dyn LocalStream>, Option<peer_facts::Connected>) -> F + Clone + Send + 'static,
@@ -110,10 +78,6 @@ impl LocalListener {
     }
 }
 
-/// Accept owner-only connections forever, handing each to `handle`.
-///
-/// `what` names the door in the log line, so an operator reading a startup log
-/// can tell which endpoint came up.
 #[cfg(feature = "door-serve")]
 pub async fn serve_local<H, F>(
     endpoint: &str,

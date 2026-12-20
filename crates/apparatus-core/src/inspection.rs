@@ -1,17 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded, read-only inspection data over an independent reader's batch.
-//! Products supply an already redacted borrowed payload label. This module
-//! neither serializes arbitrary payload fields nor resolves causal references.
-
 use crate::{Batch, RetentionLimits};
 use std::hash::{Hash, Hasher};
 
-/// Display policy, independent of retention. Zero hides the corresponding data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InspectionLimits {
     pub max_records: usize,
@@ -19,7 +8,6 @@ pub struct InspectionLimits {
     pub max_text_chars: usize,
 }
 
-/// A read-only row. Hosts own layout, navigation and any separately supplied actions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InspectionLine {
     pub id: String,
@@ -47,13 +35,6 @@ fn identity(value: impl Hash) -> u64 {
     hash.finish()
 }
 
-/// Project at most ten summary rows, one boundary row, `max_gaps` gap rows and
-/// three rows per displayed record. Text lengths are capped at Unicode scalar
-/// boundaries. IDs use scoped identities rather than mutable labels or row order.
-///
-/// `retention` must describe the store that supplied `batch`; the caller enforces
-/// monotonic expiry before reading. Missing correlation is explicitly unavailable.
-/// Display truncation is distinct from observation loss. No store/cursor is changed.
 pub fn inspect_batch<P>(
     batch: &Batch<P>,
     retention: RetentionLimits,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::io::Cursor;
 
 use super::*;
@@ -306,7 +300,6 @@ fn cbor_frame(body: &[u8]) -> Vec<u8> {
 
 #[test]
 fn a_non_canonical_cbor_body_is_refused_and_its_canonical_twin_read() {
-    // 1 in two bytes, and a map whose keys are out of order.
     let cases: [(&[u8], &[u8]); 2] = [
         (&[0x18, 0x01], &[0x01]),
         (
@@ -321,7 +314,6 @@ fn a_non_canonical_cbor_body_is_refused_and_its_canonical_twin_read() {
             matches!(refused, Err(FrameError::Cbor(CborDiagnostic::NonCanonical))),
             "{refused:?}"
         );
-        // Positive control: the same value, canonically encoded, is read.
         let read: serde_json::Value = read_cbor_message(&mut Cursor::new(cbor_frame(canonical)))
             .unwrap()
             .unwrap();
@@ -392,7 +384,6 @@ async fn asynchronous_cbor_frames_match_the_synchronous_wire() {
     ));
 }
 
-/// Serializes as one CBOR byte string.
 struct Bytes(Vec<u8>);
 
 impl Serialize for Bytes {
@@ -408,7 +399,6 @@ fn too_large(result: Result<impl std::fmt::Debug, FrameError>, bound: u32) -> bo
 #[test]
 fn the_browser_door_takes_one_mebibyte_and_not_a_byte_more() {
     let max = MAX_NATIVE_MESSAGE_BYTES as usize;
-    // A JSON string of n letters is n + 2 bytes.
     let at = "a".repeat(max - 2);
     let mut wire = Vec::new();
     write_native_message(&mut wire, &at).unwrap();
@@ -423,7 +413,6 @@ fn the_browser_door_takes_one_mebibyte_and_not_a_byte_more() {
         MAX_NATIVE_MESSAGE_BYTES
     ));
     assert!(refused.is_empty());
-    // The application bound does not leak onto this door.
     let prefix = (MAX_NATIVE_MESSAGE_BYTES + 1).to_ne_bytes().to_vec();
     assert!(too_large(
         read_native_message::<_, String>(&mut Cursor::new(prefix)),
@@ -434,7 +423,6 @@ fn the_browser_door_takes_one_mebibyte_and_not_a_byte_more() {
 #[test]
 fn the_application_door_takes_256_mebibytes_and_not_a_byte_more() {
     let max = MAX_APP_MESSAGE_BYTES as usize;
-    // A byte string this long has a five-byte head.
     let mut wire = Vec::new();
     write_cbor_message(&mut wire, &Bytes(vec![7; max - 5])).unwrap();
     assert_eq!(wire.len(), 4 + max);
@@ -445,13 +433,11 @@ fn the_application_door_takes_256_mebibytes_and_not_a_byte_more() {
         write_cbor_message(&mut std::io::sink(), &Bytes(vec![7; max - 4])),
         MAX_APP_MESSAGE_BYTES
     ));
-    // Refused from the prefix alone, before any body is read.
     let prefix = (MAX_APP_MESSAGE_BYTES + 1).to_ne_bytes().to_vec();
     assert!(too_large(
         read_cbor_message::<_, serde::de::IgnoredAny>(&mut Cursor::new(prefix)),
         MAX_APP_MESSAGE_BYTES
     ));
-    // Over the browser bound is well inside this one.
     let over_browser = Bytes(vec![1; MAX_NATIVE_MESSAGE_BYTES as usize]);
     let mut wire = Vec::new();
     write_cbor_message(&mut wire, &over_browser).unwrap();

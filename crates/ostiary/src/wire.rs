@@ -1,29 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Typed envelopes shared by applications and the Djinn door broker.
-//!
-//! Each [`AppMessage`] or [`AppHostMessage`] occupies one application-door
-//! frame, a canonical CBOR item (engine split D225). Payload slots are
-//! generic so custody and projection can use the same envelope without
-//! depending on each other. The common handshake is carried by
-//! `super::app_client` on native platforms; clients supply typed operations.
-
 use serde::{Deserialize, Serialize};
 
 use crate::app_admission::{AppAdmissionError, AppId};
 
-/// Schema of the connect answer an application sends.
 pub const APP_CONNECT_SCHEMA: &str = "mere.graphshell/app-connect/v1";
 
-/// Schema of the host challenge. Named for the browser door, which defined
-/// it first; the application door sends the same challenge.
 pub const BROWSER_CHALLENGE_SCHEMA: &str = "mere.graphshell/browser-challenge/v1";
 
-/// First host message on every native-messaging conversation, on either door.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserChallenge {
     pub schema: String,
@@ -31,7 +13,6 @@ pub struct BrowserChallenge {
 }
 
 impl BrowserChallenge {
-    /// A challenge with a fresh 32-byte host nonce, base64url without padding.
     #[cfg(all(
         feature = "native",
         any(unix, windows),
@@ -50,7 +31,6 @@ impl BrowserChallenge {
     }
 }
 
-/// The operating system could not supply nonce bytes.
 #[cfg(all(
     feature = "native",
     any(unix, windows),
@@ -60,7 +40,6 @@ impl BrowserChallenge {
 #[error("the operating system could not supply nonce bytes: {0}")]
 pub struct NonceError(pub getrandom::Error);
 
-/// Fill `nonce` from the operating system's random source.
 #[cfg(all(
     feature = "native",
     any(unix, windows),
@@ -70,27 +49,20 @@ pub fn fill_nonce(nonce: &mut [u8]) -> Result<(), NonceError> {
     getrandom::fill(nonce).map_err(NonceError)
 }
 
-/// Application-to-host messages.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AppMessage<Request, Call> {
-    /// Answer the host challenge and open the session.
     Connect {
         schema: String,
         host_nonce: String,
         client_nonce: String,
     },
-    /// One carrier request against the admitted endpoint.
     Request { request: Request },
-    /// Poll for one available notice with bounded stream intake.
     TakeNotice,
-    /// Wait until the admitted endpoint rings with a revision notice.
     WaitNotice,
-    /// One typed call on the selected route (custody or a projection provider).
     Call { id: u64, call: Call },
 }
 
-/// Host-to-application messages.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AppHostMessage<Response, Notice, Answer> {
@@ -107,7 +79,6 @@ pub enum AppHostMessage<Response, Notice, Answer> {
     Notice {
         notice: Option<Notice>,
     },
-    /// The answer to one typed route call, by its id.
     Answer {
         id: u64,
         answer: Answer,
@@ -115,14 +86,11 @@ pub enum AppHostMessage<Response, Notice, Answer> {
     Failure {
         message: String,
     },
-    /// The hello was refused, and why; the stream ends after it (D24).
     Refused {
         refusal: AppAdmissionError,
     },
 }
 
-// Read field by field, not as serde's buffered internally tagged enum, so a
-// payload still sees a binary format (D219's envelopes need it).
 #[path = "wire_serde.rs"]
 mod read;
 

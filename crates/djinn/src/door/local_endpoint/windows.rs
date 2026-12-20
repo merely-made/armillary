@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Windows pipe access lists and per-connection owner verification.
-
 use std::future::Future;
 
 use ostiary::local_endpoint::LocalStream;
@@ -49,16 +41,12 @@ where
     }
 }
 
-/// The door pipe's access list: full control for SYSTEM and this user,
-/// protected from inheritance. Without it a pipe lets every account read.
 #[cfg(feature = "door-serve")]
 #[cfg(windows)]
 fn pipe_sddl(user: &str) -> String {
     format!("D:P(A;;GA;;;SY)(A;;GA;;;{user})")
 }
 
-/// Create an instance of the door's pipe with [`pipe_sddl`]'s access list,
-/// refusing remote clients; `first` refuses a name another process holds.
 #[cfg(feature = "door-serve")]
 #[cfg(windows)]
 pub(super) fn create_pipe_instance(
@@ -74,7 +62,6 @@ pub(super) fn create_pipe_instance(
 
     let sddl: Vec<u16> = pipe_sddl(user).encode_utf16().chain(Some(0)).collect();
     let mut descriptor = std::ptr::null_mut();
-    // SAFETY: a NUL-terminated SDDL string; the descriptor is freed below.
     if unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.as_ptr(),
@@ -91,7 +78,6 @@ pub(super) fn create_pipe_instance(
         lpSecurityDescriptor: descriptor,
         bInheritHandle: 0,
     };
-    // SAFETY: `attributes` points at a valid descriptor for the whole call.
     let created = unsafe {
         tokio::net::windows::named_pipe::ServerOptions::new()
             .first_pipe_instance(first)
@@ -101,18 +87,10 @@ pub(super) fn create_pipe_instance(
                 (&mut attributes as *mut SECURITY_ATTRIBUTES).cast(),
             )
     };
-    // SAFETY: allocated by the system above and no longer referenced.
     unsafe { LocalFree(descriptor) };
     created
 }
 
-/// Read the client of a pipe connected at `connected_at` and admit it only
-/// as `user`, outside any AppContainer, at medium integrity or above.
-///
-/// Unix gets the user from the socket's mode. The pipe's access list already
-/// keeps out other users and AppContainers, and its default label keeps out
-/// lower integrity writers; the token read through the pipe checks each
-/// connection again.
 #[cfg(feature = "door-serve")]
 #[cfg(windows)]
 fn verify_client(
@@ -192,8 +170,6 @@ mod windows_tests {
         let server = create_pipe_instance(&endpoint, &user, true).unwrap();
         let _client = ClientOptions::new().open(&endpoint).unwrap();
         server.connect().await.unwrap();
-        // This process was created long after 1601: as though the client
-        // that connected then had exited and its id had been reused.
         let error = verify_client(&server, 0, &user).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     }
@@ -211,7 +187,6 @@ mod windows_tests {
         let endpoint = format!(r"\\.\pipe\graphshell-acl-check-{}", uuid::Uuid::new_v4());
         let listener = LocalListener::bind(&endpoint, "test").await.unwrap();
         let mut descriptor = std::ptr::null_mut();
-        // SAFETY: valid out-pointers; the descriptor is freed below.
         let status = unsafe {
             GetSecurityInfo(
                 listener.listener.as_raw_handle() as _,
@@ -226,7 +201,6 @@ mod windows_tests {
         };
         assert_eq!(status, 0);
         let mut text = std::ptr::null_mut();
-        // SAFETY: a valid descriptor; the string is freed below.
         let ok = unsafe {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 descriptor,
@@ -237,7 +211,6 @@ mod windows_tests {
             )
         };
         assert_ne!(ok, 0);
-        // SAFETY: a NUL-terminated wide string allocated by the system.
         let sddl = unsafe {
             let len = (0..).take_while(|&i| *text.add(i) != 0).count();
             let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));

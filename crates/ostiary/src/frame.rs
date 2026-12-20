@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native-messaging frames: one message behind a native-endian 32-bit byte
-//! length.
-//!
-//! Both local doors use the one framing, so one resident reads one framing.
-//! The browser door's body is JSON, the WebExtensions wire, because a browser
-//! extension speaks nothing else. The first-party application door's body is
-//! one canonical CBOR::Core item through cbor-core, strictly decoded (engine
-//! split D225). Each door has its bound: 1 MiB for the browser, 256 MiB for
-//! applications (D227). End-of-stream between messages is normal
-//! completion; a partial prefix or body is an error.
-
 use std::io::{Read, Write};
 
 use serde::Serialize;
@@ -23,15 +6,10 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::{Zeroize, Zeroizing};
 
-/// The browser door's bound, tighter than Chrome's 64 MiB extension-to-host
-/// limit.
 pub const MAX_NATIVE_MESSAGE_BYTES: u32 = 1024 * 1024;
 
-/// The application door's bound, room for a large keyframe envelope (engine
-/// split D227).
 pub const MAX_APP_MESSAGE_BYTES: u32 = 256 * 1024 * 1024;
 
-/// Why one frame could not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum FrameError {
     #[error("native messaging frame of {len} bytes exceeds the {max} byte bound")]
@@ -44,19 +22,14 @@ pub enum FrameError {
     Cbor(CborDiagnostic),
 }
 
-/// CBOR failure metadata that cannot retain message contents or serde errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CborDiagnostic {
-    /// Well-formed CBOR that is not CBOR::Core's canonical form.
     #[error("not canonical CBOR::Core")]
     NonCanonical,
-    /// Not exactly one well-formed item.
     #[error("not one well-formed CBOR item: {0}")]
     Malformed(cbor_core::Error),
-    /// A canonical item that is not the message expected.
     #[error("a CBOR item that is not the message expected")]
     Unexpected,
-    /// The message does not serialize.
     #[error("the message does not serialize as CBOR")]
     Unserializable,
 }
@@ -70,7 +43,6 @@ impl From<cbor_core::Error> for CborDiagnostic {
     }
 }
 
-/// JSON failure metadata that cannot retain message contents or serde errors.
 #[derive(Debug, thiserror::Error)]
 #[error("{category:?} at line {line} column {column}")]
 pub struct JsonDiagnostic {
@@ -89,7 +61,6 @@ impl From<serde_json::Error> for FrameError {
     }
 }
 
-// Wipe while the allocation is still owned, including on errors and cancellation.
 struct Body(Zeroizing<Vec<u8>>);
 
 impl Drop for Body {
@@ -111,7 +82,6 @@ thread_local! {
     static WIPE_OBSERVER: std::cell::RefCell<Option<Box<dyn Fn(usize, bool, &[u8])>>> = std::cell::RefCell::new(None);
 }
 
-/// What a frame's body is.
 #[derive(Clone, Copy)]
 enum Codec {
     Json,
@@ -129,7 +99,6 @@ impl Codec {
     fn encode<T: Serialize>(self, message: &T, body: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Json => serde_json::to_writer(body, message)?,
-            // cbor-core builds a value tree first; only the body is wiped (D229).
             Self::Cbor => cbor_core::Value::serialized(message)
                 .map_err(|_| FrameError::Cbor(CborDiagnostic::Unserializable))?
                 .write_to(body)?,
@@ -151,7 +120,6 @@ impl Codec {
     }
 }
 
-/// Read one native-messaging JSON frame.
 pub fn read_native_message<R, T>(reader: &mut R) -> Result<Option<T>, FrameError>
 where
     R: Read,
@@ -160,7 +128,6 @@ where
     read_frame(reader, Codec::Json)
 }
 
-/// Write one native-messaging JSON frame.
 pub fn write_native_message<W, T>(writer: &mut W, message: &T) -> Result<(), FrameError>
 where
     W: Write,
@@ -169,7 +136,6 @@ where
     write_frame(writer, message, Codec::Json)
 }
 
-/// Read one application-door frame: canonical CBOR::Core, strictly decoded.
 pub fn read_cbor_message<R, T>(reader: &mut R) -> Result<Option<T>, FrameError>
 where
     R: Read,
@@ -178,7 +144,6 @@ where
     read_frame(reader, Codec::Cbor)
 }
 
-/// Write one application-door frame as one canonical CBOR::Core item.
 pub fn write_cbor_message<W, T>(writer: &mut W, message: &T) -> Result<(), FrameError>
 where
     W: Write,
@@ -220,8 +185,6 @@ fn write_frame<W: Write, T: Serialize>(
     Ok(())
 }
 
-/// Read one native-messaging JSON frame from an asynchronous stream, with the
-/// same size and truncation behavior as [`read_native_message`].
 #[cfg(all(feature = "native", any(unix, windows), not(target_arch = "wasm32")))]
 pub async fn read_native_message_async<R, T>(reader: &mut R) -> Result<Option<T>, FrameError>
 where
@@ -231,7 +194,6 @@ where
     read_frame_async(reader, Codec::Json).await
 }
 
-/// Write one native-messaging JSON frame to an asynchronous stream.
 #[cfg(all(feature = "native", any(unix, windows), not(target_arch = "wasm32")))]
 pub async fn write_native_message_async<W, T>(writer: &mut W, message: &T) -> Result<(), FrameError>
 where
@@ -241,7 +203,6 @@ where
     write_frame_async(writer, message, Codec::Json).await
 }
 
-/// [`read_cbor_message`] from an asynchronous stream.
 #[cfg(all(feature = "native", any(unix, windows), not(target_arch = "wasm32")))]
 pub async fn read_cbor_message_async<R, T>(reader: &mut R) -> Result<Option<T>, FrameError>
 where
@@ -251,7 +212,6 @@ where
     read_frame_async(reader, Codec::Cbor).await
 }
 
-/// [`write_cbor_message`] to an asynchronous stream.
 #[cfg(all(feature = "native", any(unix, windows), not(target_arch = "wasm32")))]
 pub async fn write_cbor_message_async<W, T>(writer: &mut W, message: &T) -> Result<(), FrameError>
 where

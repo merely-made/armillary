@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Windows named-pipe, token and process observations.
-
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, INVALID_HANDLE_VALUE, LocalFree,
 };
@@ -38,7 +30,6 @@ struct Owned(HANDLE);
 impl Drop for Owned {
     fn drop(&mut self) {
         if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-            // SAFETY: this wrapper owns the handle.
             unsafe { CloseHandle(self.0) };
         }
     }
@@ -48,22 +39,16 @@ fn filetime(time: FILETIME) -> u64 {
     (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
 }
 
-/// The system time, precise, in the `FILETIME` units process creation
-/// times use. A connect stamped with it after the connect returns is never
-/// earlier than the creation time of the process that connected, unless
-/// the clock is set back in between.
 pub fn system_time() -> u64 {
     let mut now = FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,
     };
-    // SAFETY: a valid out-pointer.
     unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
     filetime(now)
 }
 
 fn open_process(pid: u32) -> std::io::Result<Owned> {
-    // SAFETY: an ordinary query-only open; closed by `Owned`.
     let process = Owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) });
     if process.0.is_null() {
         return Err(std::io::Error::last_os_error());
@@ -77,14 +62,12 @@ fn creation_time(process: HANDLE) -> std::io::Result<u64> {
         dwHighDateTime: 0,
     };
     let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    // SAFETY: four valid out-pointers.
     if unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(filetime(created))
 }
 
-/// A process's id and creation time, from a handle the caller holds.
 pub fn process_key(process: HANDLE, pid: u32) -> std::io::Result<ProcessKey> {
     Ok(ProcessKey {
         pid,
@@ -92,11 +75,8 @@ pub fn process_key(process: HANDLE, pid: u32) -> std::io::Result<ProcessKey> {
     })
 }
 
-/// The process a connected pipe recorded as its client, opened once and
-/// refused if it was created after `connected_at`.
 fn open_pipe_client(pipe: HANDLE, connected_at: u64) -> std::io::Result<(u32, Owned, u64)> {
     let mut pid = 0u32;
-    // SAFETY: valid out-pointer on a connected pipe.
     if unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -111,17 +91,13 @@ fn open_pipe_client(pipe: HANDLE, connected_at: u64) -> std::io::Result<(u32, Ow
     Ok((pid, process, created))
 }
 
-/// A token information class, in a buffer aligned for the structure it
-/// holds.
 fn token_information(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> std::io::Result<Vec<usize>> {
     let mut len = 0u32;
-    // SAFETY: a size query with a null buffer.
     unsafe { GetTokenInformation(token, class, std::ptr::null_mut(), 0, &mut len) };
     if len == 0 {
         return Err(std::io::Error::last_os_error());
     }
     let mut buffer = vec![0usize; (len as usize).div_ceil(std::mem::size_of::<usize>())];
-    // SAFETY: `buffer` holds at least `len` bytes, suitably aligned.
     if unsafe { GetTokenInformation(token, class, buffer.as_mut_ptr().cast(), len, &mut len) } == 0
     {
         return Err(std::io::Error::last_os_error());
@@ -132,7 +108,6 @@ fn token_information(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> std::io::
 fn token_u32(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> std::io::Result<u32> {
     let mut value = 0u32;
     let mut len = 0u32;
-    // SAFETY: `value` is valid for the four bytes passed.
     if unsafe { GetTokenInformation(token, class, (&mut value as *mut u32).cast(), 4, &mut len) }
         == 0
     {
@@ -143,15 +118,12 @@ fn token_u32(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> std::io::Result<u
 
 fn token_user(token: HANDLE) -> std::io::Result<String> {
     let buffer = token_information(token, TokenUser)?;
-    // SAFETY: TokenUser fills a TOKEN_USER at the start of the buffer.
     let user = unsafe { &*(buffer.as_ptr().cast::<TOKEN_USER>()) };
     sid_string(user.User.Sid)
 }
 
 fn token_integrity(token: HANDLE) -> std::io::Result<u32> {
     let buffer = token_information(token, TokenIntegrityLevel)?;
-    // SAFETY: TokenIntegrityLevel fills a TOKEN_MANDATORY_LABEL whose SID
-    // lies within the buffer; its last subauthority is the level's RID.
     unsafe {
         let label = &*(buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>());
         let count = *GetSidSubAuthorityCount(label.Label.Sid);
@@ -167,29 +139,18 @@ fn token_app_container(token: HANDLE) -> std::io::Result<Option<String>> {
         return Ok(None);
     }
     let buffer = token_information(token, TokenAppContainerSid)?;
-    // SAFETY: TokenAppContainerSid fills a TOKEN_APPCONTAINER_INFORMATION
-    // whose SID lies within the buffer.
     let info = unsafe { &*(buffer.as_ptr().cast::<TOKEN_APPCONTAINER_INFORMATION>()) };
     sid_string(info.TokenAppContainer).map(Some)
 }
 
-/// The pipe client's token, read by impersonating it on this thread.
-/// Tokio's pipe client connects at identification level, so the thread
-/// can read its token but act as no one; at any level the impersonation
-/// is reverted before this returns, with nothing awaited in between.
 pub(crate) fn pipe_token(pipe: HANDLE) -> std::io::Result<PipeToken> {
-    // SAFETY: changes only this thread's token, reverted below.
     if unsafe { ImpersonateNamedPipeClient(pipe) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     let mut token: HANDLE = std::ptr::null_mut();
-    // SAFETY: valid out-pointer; opened as this process, since an
-    // identification-level token cannot open objects itself.
     let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) };
     let error = std::io::Error::last_os_error();
-    // SAFETY: ends the impersonation begun above.
     if unsafe { RevertToSelf() } == 0 {
-        // A thread left wearing the client's token must not run on.
         std::process::abort();
     }
     if opened == 0 {
@@ -204,10 +165,8 @@ pub(crate) fn pipe_token(pipe: HANDLE) -> std::io::Result<PipeToken> {
     })
 }
 
-/// The SID of a process's token user, as an SDDL string.
 fn process_sid(process: HANDLE) -> std::io::Result<String> {
     let mut token: HANDLE = std::ptr::null_mut();
-    // SAFETY: valid out-pointer; the token is closed by `Owned`.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -217,19 +176,15 @@ fn process_sid(process: HANDLE) -> std::io::Result<String> {
 
 fn sid_string(sid: PSID) -> std::io::Result<String> {
     let mut text: *mut u16 = std::ptr::null_mut();
-    // SAFETY: `sid` is valid; the returned string is freed below.
     if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: a NUL-terminated wide string allocated by the system.
     let len = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
     let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
     unsafe { LocalFree(text.cast()) };
     Ok(value)
 }
 
-/// The pipe client's process and, where the OS could say, its image, both
-/// from one handle.
 pub(crate) fn pipe_client_process(
     pipe: HANDLE,
     connected_at: u64,
@@ -241,25 +196,16 @@ pub(crate) fn pipe_client_process(
 fn image_of(process: HANDLE) -> std::io::Result<String> {
     let mut buffer = vec![0u16; 32 * 1024];
     let mut len = buffer.len() as u32;
-    // SAFETY: `buffer` is valid for `len` UTF-16 units.
     if unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut len) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(String::from_utf16_lossy(&buffer[..len as usize]))
 }
 
-/// The main executable of a process, as a Win32 path.
 pub fn process_image(pid: u32) -> std::io::Result<String> {
     image_of(open_process(pid)?.0)
 }
 
-/// The peer on the client end of a connected pipe instance: its process
-/// token's SID, and its executable where the OS could say so. Both are
-/// read from one handle to the process the pipe recorded, refused if that
-/// process was created after this call began, so a process id reused in
-/// between cannot mix two programs. A caller that saw the connect earlier
-/// passes its own time, and reads the token through the pipe, with
-/// [`super::Connected::pipe_client`].
 pub fn pipe_client_peer(handle: HANDLE) -> std::io::Result<Peer> {
     let (pid, process, _) = open_pipe_client(handle, system_time())?;
     let sid = process_sid(process.0)?;
@@ -267,11 +213,8 @@ pub fn pipe_client_peer(handle: HANDLE) -> std::io::Result<Peer> {
     Ok(Peer::Windows { sid, pid, image })
 }
 
-/// The peer on the server end of a connected pipe: its token SID. The
-/// image is not read; a client pins the server by its SID.
 pub fn pipe_server_peer(handle: HANDLE) -> std::io::Result<Peer> {
     let mut pid = 0u32;
-    // SAFETY: valid out-pointer on a connected pipe.
     if unsafe { GetNamedPipeServerProcessId(handle, &mut pid) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -283,13 +226,10 @@ pub fn pipe_server_peer(handle: HANDLE) -> std::io::Result<Peer> {
     })
 }
 
-/// This process's token user SID.
 pub fn current_user_sid() -> std::io::Result<String> {
-    // SAFETY: the pseudo-handle needs no closing.
     process_sid(unsafe { GetCurrentProcess() })
 }
 
-/// The SID of a service's virtual account (`NT SERVICE\<name>`).
 pub fn service_sid(service: &str) -> std::io::Result<String> {
     let account = wide(&format!("NT SERVICE\\{service}"));
     let mut sid = vec![0u8; 68];
@@ -297,7 +237,6 @@ pub fn service_sid(service: &str) -> std::io::Result<String> {
     let mut domain = vec![0u16; 64];
     let mut domain_len = domain.len() as u32;
     let mut use_kind: SID_NAME_USE = 0;
-    // SAFETY: every buffer is valid for the lengths passed.
     let ok = unsafe {
         LookupAccountNameW(
             std::ptr::null(),
