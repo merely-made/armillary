@@ -36,6 +36,8 @@ pub enum CustodyOperation {
     MakeRefresh,
     InstallRefresh,
     RosterDeviceId,
+    UnassociatedKey,
+    UnassociatedSign,
 }
 
 impl CustodyOperation {
@@ -74,6 +76,8 @@ impl CustodyOperation {
             Self::MakeRefresh => "make_refresh",
             Self::InstallRefresh => "install_refresh",
             Self::RosterDeviceId => "roster_device_id",
+            Self::UnassociatedKey => "unassociated_key",
+            Self::UnassociatedSign => "unassociated_sign",
         }
     }
 }

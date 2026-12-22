@@ -358,6 +358,8 @@ fn device_operations_have_wire_names() {
         (CustodyOperation::MakeRefresh, "make_refresh"),
         (CustodyOperation::InstallRefresh, "install_refresh"),
         (CustodyOperation::RosterDeviceId, "roster_device_id"),
+        (CustodyOperation::UnassociatedKey, "unassociated_key"),
+        (CustodyOperation::UnassociatedSign, "unassociated_sign"),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(
