@@ -360,6 +360,14 @@ fn device_operations_have_wire_names() {
         (CustodyOperation::RosterDeviceId, "roster_device_id"),
         (CustodyOperation::UnassociatedKey, "unassociated_key"),
         (CustodyOperation::UnassociatedSign, "unassociated_sign"),
+        (
+            CustodyOperation::CreatePersonaWithWords,
+            "create_persona_with_words",
+        ),
+        (
+            CustodyOperation::RestorePersonaFromWords,
+            "restore_persona_from_words",
+        ),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(

@@ -38,6 +38,8 @@ pub enum CustodyOperation {
     RosterDeviceId,
     UnassociatedKey,
     UnassociatedSign,
+    CreatePersonaWithWords,
+    RestorePersonaFromWords,
 }
 
 impl CustodyOperation {
@@ -78,6 +80,8 @@ impl CustodyOperation {
             Self::RosterDeviceId => "roster_device_id",
             Self::UnassociatedKey => "unassociated_key",
             Self::UnassociatedSign => "unassociated_sign",
+            Self::CreatePersonaWithWords => "create_persona_with_words",
+            Self::RestorePersonaFromWords => "restore_persona_from_words",
         }
     }
 }
