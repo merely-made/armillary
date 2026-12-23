@@ -1,51 +1,40 @@
 # Armillary
 
-Host-neutral execution mechanics, bounded observation, and independent application residency.
+Experimental host-neutral execution mechanics, deferred demand admission,
+bounded observation, and local application-door residency for the Merely stack
+(promoted from [Mere](https://github.com/merely-made/mere) on 2026-10-19).
 
-This repository preserves the implementation history promoted from Mere on 2026-10-19. The initial extraction preserved crate names, APIs, licenses and selectable features. The execution/shutdown continuation adds fallible actor completion and optional async task scopes; see the crate documentation.
+## Workspace
 
-Canonical migration: `mere/design_docs/mere_docs/implementation_strategy/2026-10-19_family_promotion_plan.md`.
+| Crate | Path | Role |
+| --- | --- | --- |
+| `armillary` | [`crates/armillary`](crates/armillary) | Supervised actors, fallible completion, optional async task scopes, and `armillary::demand` first-demand actor startup |
+| `apparatus-core` | [`crates/apparatus-core`](crates/apparatus-core) | `std`-only bounded observation records (optional Serde; no actor dependency or global collector) |
+| `djinn` | [`crates/djinn`](crates/djinn) | Finite local application door and resident service/task lifetimes ([`crates/djinn/README.md`](crates/djinn/README.md)) |
+| `ostiary` | [`crates/ostiary`](crates/ostiary) | Portable application-door contract consumed by apps and clients in place of `djinn` |
+| `peer-facts` | [`crates/peer-facts`](crates/peer-facts) | OS-level local connection peer inspection (Unix credentials, Windows token/image, macOS code signature) |
 
-| Crate | Source |
-|---|---|
-| `armillary` | [crates/armillary](crates/armillary) |
-| `apparatus-core` | [crates/apparatus-core](crates/apparatus-core) |
-| `djinn` | [crates/djinn](crates/djinn) |
-| `ostiary` | [crates/ostiary](crates/ostiary) |
+Concrete resident product assembly lives in
+[Graphshell](https://github.com/merely-made/graphshell)'s `mere-resident`, and
+the vault custodian lives in
+[Dramatis](https://github.com/merely-made/dramatis)'s `djinn-custodian`. Design
+notes live in [`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
-Run `cargo test --workspace` for default library coverage. Optional network, GPU, external model and host acceptance have separate gates. No registry release is implied by this source promotion.
+## Build and check
 
-`apparatus-core` is a sibling library with no dependency on the actor runtime.
-Its default library uses only `std`, with optional Serde. Mere retains its
-Registry collector and accessibility adapters behind the existing
-`mere-apparatus` API. Producers retain redaction, outcome and persistence
-authority; moving observation storage does not install a global collector.
+```sh
+cargo test --workspace
+cargo test --workspace --all-features   # includes djinn's door-serve listener path
+```
 
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `Cargo.lock` is
+untracked (`house resolved show <commit>`); enable commit hooks with
+`prek install` and run `prek run --all-files`.
 
-## Demand admission
+## License
 
-`armillary::demand::{DemandActor, DemandUpdates, Admission}` layers deferred
-admission over the existing actor harness. Hosts authorize and classify their
-own commands. Replaceable passive configuration waits without starting an
-actor; first demand consumes the configured factory once and forwards that
-configuration before the command. A missing factory can publish a typed refusal.
+MPL-2.0.
 
-Command ports may be cloned. Dropping the final port closes the actor's command
-channel with the harness's existing nonblocking drop behavior, while the inbox
-can still drain. An unused factory and its pending configuration are released
-without opening resources. This gate adds no worker pool, renderer, transport
-or product identity types. Once-only resource initialization can use the
-standard library's `LazyLock` directly.
+---
 
-Djinn owns the finite application door and resident service/task lifetimes; `ostiary` is the door's contract, which
-applications depend on instead of Djinn. Mere supplies concrete product composition in
-`mere-resident`, retaining the `djinn` executable names. Armillary itself has no
-Djinn or product dependency. See [Djinn features and authority boundaries](crates/djinn/README.md)
-and the [qualification receipt](support/receipts/djinn-ownership-20261030.json).
-
-## Local checks
-
-Enable the commit checks with `prek install --allow-missing-config`; run
-`prek run --all-files` alongside the existing local gates. Check definitions
-live in `.pre-commit-config.yaml`, with source-size exclusions and exceptions
-in `line-ceiling.toml`. Shared house style and rollout: `mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md`.
+*This readme is periodically refreshed with an automated workflow. I edit as needed but take it with a grain of salt!*
