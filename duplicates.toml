@@ -1,0 +1,6 @@
+[[duplicate]]
+crate = "windows-link"
+copies = ["0.101.0 from crates.io", "0.2.1 from crates.io"]
+holders = [
+  { holds = "0.2.1", holder = "windows-sys 0.61.2", class = "drops it", newer = "0.101.0" },
+]
