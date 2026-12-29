@@ -6,6 +6,13 @@ Canonical migration and current receipts: `mere/design_docs/mere_docs/implementa
 
 ## Family documents
 
+Service contracts and introduction (2026-12-29):
+`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`,
+especially D2 to D8 and P3 to P6. Djinn admits, binds and revokes. Domain
+owners supply typed services, consent vocabulary and checks at use. The
+existing custody declaration is a migration target, not a pattern for
+adding new services.
+
 - [2026-07-07_armillary_founding_proposal](armillary_docs/research/2026-07-07_armillary_founding_proposal.md)
 
 Execution and shutdown consolidation (2026-10-19): the [founding continuation](armillary_docs/research/2026-07-07_armillary_founding_proposal.md#executionshutdown-consolidation-2026-10-19) records shared lifecycle modules and explicit actor/task outcomes; host policy and pool-worker retirement remain separate.

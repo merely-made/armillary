@@ -5,6 +5,14 @@ Consumers outside Armillary and Dramatis still pin Djinn revisions from
 before the cut and move in S4. Findings were measured against Armillary `019d1e5` (Djinn's sources
 unchanged since `104b8d4`) and Mere `23bb596e2`.
 
+**Continuation, 2026-12-29.** The completed split below records where
+the code moved. `graphshell:stack-components D4` refines D13 for the
+next boundary: Dramatis owns the permission vocabulary and operation
+checks, not just the call type. Djinn retains identity, consent, scoped
+binding and revocation. For the Ostiary, resident and client changes and
+their gates see P3 to P5 in
+`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`.
+
 **For:** Mere's distillery extraction D18 ("Publish the djinn chain, but also,
 aren't we supposed to be moving those services so djinn isn't a god crate and
 can just be execution?", then "Slim, then publish"), whose fork F4 this plan
