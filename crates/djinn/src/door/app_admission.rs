@@ -9,6 +9,8 @@ use ostiary::declaration::{AppAuthority, AppGrant, NamePattern};
 use ostiary::route::ResidentEndpointRoute;
 
 mod identity;
+#[cfg(feature = "door-serve")]
+mod lifetime;
 
 const DEFAULT_IDENTITY_NOTICE_POLL: Duration = Duration::from_millis(50);
 
@@ -21,6 +23,8 @@ pub struct AllowedAppRoutes {
     agents_closed: Vec<NamePattern>,
     served: BTreeMap<AppRouteId, ResidentEndpointRoute>,
     launches: BTreeMap<LaunchHandle, AppId>,
+    #[cfg(feature = "door-serve")]
+    children: BTreeMap<LaunchHandle, u32>,
     #[cfg(feature = "door-serve")]
     processes: BTreeMap<peer_facts::ProcessKey, AppId>,
 }
@@ -68,6 +72,8 @@ impl AllowedAppRoutes {
             agents_closed: Vec::new(),
             served: BTreeMap::new(),
             launches: BTreeMap::new(),
+            #[cfg(feature = "door-serve")]
+            children: BTreeMap::new(),
             #[cfg(feature = "door-serve")]
             processes: BTreeMap::new(),
         }
@@ -228,20 +234,21 @@ impl AllowedAppRoutes {
 #[derive(Clone, Debug, Default)]
 pub struct AppRouteGrants {
     routes: Arc<RwLock<AllowedAppRoutes>>,
+    #[cfg(feature = "door-serve")]
+    sessions: Arc<std::sync::Mutex<Vec<lifetime::Session>>>,
 }
 
 impl AppRouteGrants {
     pub fn new(routes: AllowedAppRoutes) -> Self {
         Self {
             routes: Arc::new(RwLock::new(routes)),
+            #[cfg(feature = "door-serve")]
+            sessions: Arc::default(),
         }
     }
 
     pub fn grant(&self, app: AppId, route: ResidentEndpointRoute) {
-        self.routes
-            .write()
-            .expect("app grants are never poisoned")
-            .grant(app, route);
+        self.update(|routes| routes.grant(app, route));
     }
 
     pub fn current(&self) -> AllowedAppRoutes {
@@ -252,7 +259,15 @@ impl AppRouteGrants {
     }
 
     pub fn update(&self, change: impl FnOnce(&mut AllowedAppRoutes)) {
-        change(&mut self.routes.write().expect("app grants are never poisoned"));
+        self.change(change);
+    }
+
+    pub(super) fn change<T>(&self, change: impl FnOnce(&mut AllowedAppRoutes) -> T) -> T {
+        let mut routes = self.routes.write().expect("app grants are never poisoned");
+        let result = change(&mut routes);
+        #[cfg(feature = "door-serve")]
+        self.sessions.lock().expect("launch sessions").retain(|s| s.current(&routes));
+        result
     }
 
     pub fn grant_default(&self, route: ResidentEndpointRoute) {

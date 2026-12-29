@@ -319,6 +319,43 @@ fn a_macos_pin_refuses_an_unsigned_peer() {
     );
 }
 
+#[cfg(feature = "door-serve")]
+#[test]
+fn a_protected_launch_needs_the_handle_and_the_kernel_pid_then_ends_permanently() {
+    use peer_facts::{Connected, Peer};
+    use tokio::sync::oneshot::error::TryRecvError;
+    let peer = |pid| Connected::from_peer(Peer::Unix { uid: 17, gid: 9, pid });
+    let child = peer(Some(631));
+    let (declaration, grant) = knotlike();
+    let mut request = declared_request(&declaration, "custody");
+    let handle = LaunchHandle::from_bytes([17; 32]);
+    let mut allowed = AllowedAppRoutes::none();
+    allowed.grant_app(grant.clone());
+    allowed.serve(route("custody"));
+    allowed.begin_child(handle, grant.app.clone(), 631);
+    assert!(allowed.identify_launched(&request, Some(&child)).is_err());
+    request.launch = Some(handle);
+    for other in [None, Some(peer(None)), Some(peer(Some(632)))] {
+        assert!(allowed.identify_launched(&request, other.as_ref()).is_err());
+    }
+    let mut wrong = request.clone();
+    wrong.app = AppId::new("another");
+    assert!(allowed.identify_launched(&wrong, Some(&child)).is_err());
+    let grants = AppRouteGrants::new(allowed.clone());
+    let watch = || grants.watch_launch(&request, Some(&child), &allowed);
+    let mut ended = watch().unwrap();
+    grants.update(|routes| routes.serve(route("unrelated")));
+    assert_eq!(ended.try_recv(), Err(TryRecvError::Empty));
+    grants.update(|routes| routes.grant_app(AppGrant::new(grant.app.clone())));
+    assert!(watch().is_err(), "a hello from before the policy changed");
+    grants.update(|routes| routes.grant_app(grant));
+    assert_eq!(ended.try_recv(), Err(TryRecvError::Closed));
+    let mut fresh = watch().unwrap();
+    grants.update(|routes| routes.end_launch(&handle));
+    assert_eq!(fresh.try_recv(), Err(TryRecvError::Closed));
+    assert!(watch().is_err());
+}
+
 #[cfg(all(feature = "door-serve", target_os = "linux"))]
 #[test]
 fn a_linux_pin_needs_a_live_launch_for_that_app() {
@@ -410,7 +447,7 @@ async fn a_windows_pin_admits_the_launched_process_and_otherwise_its_image() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let by_image = pinned(AppIdentity {
+    let mut by_image = pinned(AppIdentity {
         windows: Some(WindowsAppIdentity { image: exe }),
         ..Default::default()
     });
@@ -418,6 +455,15 @@ async fn a_windows_pin_admits_the_launched_process_and_otherwise_its_image() {
         by_image.identify(&request, Some(&connected)),
         Ok(IdentityBasis::WindowsImage { .. })
     ));
+    assert!(by_image.identify_launched(&request, Some(&connected)).is_err(),
+        "the same executable outside the protected launch");
+    by_image.begin_process(another, request.app.clone());
+    assert!(by_image.identify_launched(&request, Some(&connected)).is_err());
+    by_image.begin_process(process, request.app.clone());
+    assert_eq!(by_image.identify_launched(&request, Some(&connected)).unwrap(),
+        IdentityBasis::Launched);
+    by_image.end_process(&process);
+    assert!(by_image.identify_launched(&request, Some(&connected)).is_err());
     assert!(
         matches!(
             by_image.identify(&request, None),

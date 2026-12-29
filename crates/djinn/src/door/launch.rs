@@ -35,33 +35,38 @@ pub fn launch_command(
     let handle = LaunchHandle::from_bytes(bytes);
 
     let mut fds = [0i32; 2];
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+    // Another launch may fork while this pipe is live. Only the selected
+    // descriptor should survive exec, including when the source is fd 3.
+    #[cfg(target_os = "linux")]
+    let status = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+    #[cfg(not(target_os = "linux"))]
+    let status = unsafe { libc::pipe(fds.as_mut_ptr()) };
+    if status != 0 {
         return Err(std::io::Error::last_os_error());
     }
     let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
     std::fs::File::from(write).write_all(handle.as_bytes())?;
 
-    grants.update(|routes| routes.begin_launch(handle, app.clone()));
     let read_fd = read.as_raw_fd();
     command.env(LAUNCH_FD_ENV, LAUNCH_FD.to_string());
     unsafe {
         command.pre_exec(move || {
-            if libc::dup2(read_fd, LAUNCH_FD) < 0 {
+            if read_fd == LAUNCH_FD {
+                if libc::fcntl(read_fd, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            } else if libc::dup2(read_fd, LAUNCH_FD) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())
         });
     }
-    match command.spawn() {
-        Ok(child) => {
-            drop(read);
-            Ok(Launched { child, handle })
-        }
-        Err(error) => {
-            grants.update(|routes| routes.end_launch(&handle));
-            Err(error)
-        }
-    }
+    // Do not let a fast child's first hello beat registration.
+    grants.change(|routes| {
+        let child = command.spawn()?;
+        routes.begin_child(handle, app.clone(), child.id());
+        Ok(Launched { child, handle })
+    })
 }
 
 #[cfg(feature = "door-serve")]
@@ -95,17 +100,19 @@ pub fn launch_command(
 ) -> std::io::Result<Launched> {
     use std::os::windows::io::AsRawHandle;
 
-    let mut child = command.spawn()?;
-    let process = match peer_facts::process_key(child.as_raw_handle() as _, child.id()) {
-        Ok(process) => process,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-    };
-    grants.update(|routes| routes.begin_process(process, app.clone()));
-    Ok(Launched { child, process })
+    grants.change(|routes| {
+        let mut child = command.spawn()?;
+        let process = match peer_facts::process_key(child.as_raw_handle() as _, child.id()) {
+            Ok(process) => process,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
+        routes.begin_process(process, app.clone());
+        Ok(Launched { child, process })
+    })
 }
 
 #[cfg(feature = "door-serve")]
@@ -148,6 +155,45 @@ mod tests {
         let launched = launch_command(&grants, &AppId::new("claiming-app"), command).unwrap();
         let output = launched.child.wait_with_output().unwrap();
         assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "clean");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_socket_must_belong_to_the_child_that_received_the_handle() {
+        use std::io::{Read, Write};
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use ostiary::app_admission::{AppRequest, AppRouteId};
+        const SOCKET: &str = "DJINN_LAUNCH_FIXTURE_SOCKET";
+        if let Some(address) = std::env::var_os(SOCKET) {
+            let mut socket = UnixStream::connect(address).unwrap();
+            let handle = ostiary::launch::claim().unwrap();
+            socket.write_all(handle.as_bytes()).unwrap();
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("djinn-{}.sock", uuid::Uuid::new_v4()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let grants = AppRouteGrants::default();
+        let app = AppId::new("launch-fixture");
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.arg("the_socket_must_belong_to_the_child_that_received_the_handle")
+            .env(SOCKET, &path);
+        let mut launched = launch_command(&grants, &app, command).unwrap();
+        assert!(launched.child.wait().unwrap().success());
+        listener.set_nonblocking(true).unwrap();
+        let (mut client, _) = listener.accept().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let peer = peer_facts::Connected::unix(client.as_raw_fd()).unwrap();
+        let mut bytes = [0; 32];
+        client.read_exact(&mut bytes).unwrap();
+        let mut request = AppRequest::new(app, AppRouteId::identity());
+        request.launch = Some(LaunchHandle::from_bytes(bytes));
+        assert!(grants.current().identify_launched(&request, Some(&peer)).is_ok());
+        let (second, _other) = UnixStream::pair().unwrap();
+        let copied = peer_facts::Connected::unix(second.as_raw_fd()).unwrap();
+        assert!(grants.current().identify_launched(&request, Some(&copied)).is_err());
+        end(&grants, &launched.handle);
+        assert!(grants.current().identify_launched(&request, Some(&peer)).is_err());
     }
 
     #[test]
