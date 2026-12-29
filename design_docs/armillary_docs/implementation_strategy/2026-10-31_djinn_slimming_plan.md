@@ -13,6 +13,15 @@ binding and revocation. For the Ostiary, resident and client changes and
 their gates see P3 to P5 in
 `graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`.
 
+**Installed pairs (stack-components D11).** Retire Ostiary's
+`app-connect/v1` in a coordinated first-party app and resident release.
+Before admitting a service, reject both old app/new resident and new
+app/old resident. The updated side tells the user which process to update
+or restart. Reconnect with a fresh binding. Preserve verified data and
+equivalent grants, including after restarting an outdated resident. A
+new scope still needs consent. Test both mismatches and recovery without
+a legacy dispatcher. This is planned work, separate from S0 to S5.
+
 **For:** Mere's distillery extraction D18 ("Publish the djinn chain, but also,
 aren't we supposed to be moving those services so djinn isn't a god crate and
 can just be execution?", then "Slim, then publish"), whose fork F4 this plan

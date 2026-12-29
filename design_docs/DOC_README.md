@@ -24,11 +24,15 @@ records the shared command gate, last-sender/inbox ownership and its qualificati
 Product resource initialization uses standard `LazyLock`; policy stays with hosts.
 
 - [Djinn ownership extraction](armillary_docs/implementation_strategy/2026-10-30_djinn_ownership.md): independent application door and resident lifetimes, immediate receiver migration and qualification.
-- [Djinn slimming](armillary_docs/implementation_strategy/2026-10-31_djinn_slimming_plan.md): the custody half leaves for Dramatis and a door contract crate leaves for producers, so Djinn keeps the serving half; waits for capability-door I1.
+- [Djinn slimming](armillary_docs/implementation_strategy/2026-10-31_djinn_slimming_plan.md): the completed custody and door split, plus the planned first-party `app-connect/v1` cutover.
 
 - [Source splits](armillary_docs/implementation_strategy/2026-11-03_source_splits_plan.md): qualified declaration/authority, peer-observation, application-identity and platform-listener modules; all four source-size exceptions retired.
 
 ## Working principles
+
+- **First-party upgrades (2026-12-29):** under `graphshell:stack-components D11`,
+  update apps and resident together. Refuse incompatible pairs with a
+  specific update or restart instruction. Preserve verified data and grants.
 
 - **Door feature qualification (2026-11-03):** the default workspace gate
   does not select Djinn's `door-serve` consumer. A change to the door
