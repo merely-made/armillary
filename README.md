@@ -27,7 +27,7 @@ cargo test --workspace
 cargo test --workspace --all-features   # includes djinn's door-serve listener path
 ```
 
-Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `Cargo.lock` is
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.101). `Cargo.lock` is
 untracked (`house resolved show <commit>`); enable commit hooks with
 `prek install` and run `prek run --all-files`.
 
